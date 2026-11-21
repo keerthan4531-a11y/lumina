@@ -16,16 +16,15 @@
 
 plugins {
     id 'com.android.library'
-    id 'kotlin-android'
-    id 'com.squareup.anvil'
+    id 'dev.zacsweers.metro'
     id 'com.google.devtools.ksp'
 }
 
 apply from: "$rootProject.projectDir/gradle/android-library.gradle"
 
 dependencies {
-    ksp project(':anvil-ksp')
-    implementation project(':anvil-annotations')
+    ksp project(':codegen-ksp')
+    implementation project(':codegen-annotations')
 
     implementation project(':di')
     implementation project(':common-utils')
@@ -39,7 +38,6 @@ dependencies {
     implementation Google.android.material
     implementation AndroidX.constraintLayout
     implementation "com.squareup.logcat:logcat:_"
-    implementation Google.dagger
     implementation AndroidX.core.ktx
     implementation Square.okHttp3.okHttp
 
@@ -61,16 +59,10 @@ dependencies {
     androidTestImplementation AndroidX.test.runner
     androidTestImplementation AndroidX.test.ext.junit
     androidTestImplementation Square.retrofit2.converter.moshi
-
-    coreLibraryDesugaring Android.tools.desugarJdkLibs
 }
 
 tasks.register('androidTestsBuild') {
     dependsOn 'assembleDebugAndroidTest'
-}
-
-anvil {
-    generateDaggerFactories = true // default is false
 }
 
 
@@ -78,8 +70,5 @@ android {
   namespace 'com.duckduckgo.feature.impl'
   lintOptions {
       baseline file("lint-baseline.xml")
-  }
-  compileOptions {
-    coreLibraryDesugaringEnabled = true
   }
 }

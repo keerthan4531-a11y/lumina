@@ -44,7 +44,10 @@ interface RemoteMessagingRepository {
 
     suspend fun clearMessageImage(surface: Surface)
 
-    suspend fun getCardItemImageFilePath(itemId: String): String?
+    suspend fun getItemImageFilePath(
+        message: RemoteMessage,
+        itemId: String,
+    ): String?
 }
 
 class AppRemoteMessagingRepository(
@@ -75,12 +78,17 @@ class AppRemoteMessagingRepository(
 
     override fun markAsShown(remoteMessage: RemoteMessage) {
         val messageEntity = remoteMessagesDao.messagesById(remoteMessage.id) ?: return
+        val now = currentTimeProvider.currentTimeMillis()
+        val today = currentTimeProvider.localDateTimeNow().toLocalDate().toEpochDay()
+        val isNewActiveDay = messageEntity.lastImpressionDay != today
         // Stamp the first-shown timestamp on the first impression only.
         remoteMessagesDao.insert(
             messageEntity.copy(
                 shown = true,
-                firstShownDate = messageEntity.firstShownDate ?: currentTimeProvider.currentTimeMillis(),
+                firstShownDate = messageEntity.firstShownDate ?: now,
                 impressions = messageEntity.impressions + 1,
+                uniqueImpressionDays = messageEntity.uniqueImpressionDays + if (isNewActiveDay) 1 else 0,
+                lastImpressionDay = today,
             ),
         )
     }
@@ -138,7 +146,10 @@ class AppRemoteMessagingRepository(
         remoteMessageImageStore.clearStoredImageFile(surface)
     }
 
-    override suspend fun getCardItemImageFilePath(itemId: String): String? {
-        return remoteMessageImageStore.getCardItemImageFilePath(itemId)
+    override suspend fun getItemImageFilePath(
+        message: RemoteMessage,
+        itemId: String,
+    ): String? {
+        return remoteMessageImageStore.getItemImageFilePath(message, itemId)
     }
 }

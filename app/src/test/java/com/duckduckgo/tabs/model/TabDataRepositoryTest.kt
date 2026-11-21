@@ -37,6 +37,7 @@ import com.duckduckgo.app.privacy.db.UserAllowListRepository
 import com.duckduckgo.app.tabs.TabManagerFeatureFlags
 import com.duckduckgo.app.tabs.db.TabsDao
 import com.duckduckgo.app.tabs.model.DuckAiTabSessionRepository
+import com.duckduckgo.app.tabs.model.PageTitleFetcher
 import com.duckduckgo.app.tabs.model.TabDataRepository
 import com.duckduckgo.app.tabs.model.TabEntity
 import com.duckduckgo.app.tabs.model.TabSelectionEntity
@@ -46,6 +47,7 @@ import com.duckduckgo.common.test.CoroutineTestRule
 import com.duckduckgo.common.test.InstantSchedulersRule
 import com.duckduckgo.common.test.blockingObserve
 import com.duckduckgo.common.utils.CurrentTimeProvider
+import com.duckduckgo.duckchat.api.DuckAiPageContextLifecycle
 import com.duckduckgo.duckchat.api.nativeinput.NativeInputStatePublisher
 import com.duckduckgo.duckchat.impl.store.DuckChatContextualDataStore
 import com.duckduckgo.feature.toggles.api.FakeFeatureToggleFactory
@@ -96,6 +98,7 @@ class TabDataRepositoryTest {
     var coroutinesTestRule = CoroutineTestRule()
 
     private val mockDao: TabsDao = mock()
+    private val pageContextJSHelper: DuckAiPageContextLifecycle = mock()
 
     private val mockDuckPlayer: DuckPlayer = mock()
     private val mockStandardizedLeadingIconToggle: StandardizedLeadingIconFeatureToggle = mock()
@@ -121,6 +124,66 @@ class TabDataRepositoryTest {
     @After
     fun after() {
         daoDeletableTabs.close()
+    }
+
+    @Test
+    fun whenAddNewTabAfterExistingTabThenTitleIsUrlWithoutSchemeAndWww() = runTest {
+        val testee = tabDataRepository()
+        testee.addNewTabAfterExistingTab("https://www.bbc.co.uk/news/articles/abc", "tabid")
+        val captor = argumentCaptor<TabEntity>()
+        verify(mockDao).insertTabAtPosition(captor.capture())
+        assertEquals("bbc.co.uk/news/articles/abc", captor.firstValue.title)
+    }
+
+    @Test
+    fun whenAddNewTabAfterExistingTabAndPageTitleFetchedThenUnviewedTabTitleUpdated() = runTest {
+        val fetcher: PageTitleFetcher = mock()
+        whenever(fetcher.fetchTitle(any())).thenReturn("Headline")
+        whenever(mockDao.tab(any())).thenReturn(TabEntity(tabId = "new", viewed = false))
+        val testee = tabDataRepository(pageTitleFetcher = fetcher)
+
+        testee.addNewTabAfterExistingTab("https://example.com/article", "tabid")
+        coroutinesTestRule.testScope.testScheduler.advanceUntilIdle()
+
+        verify(mockDao).updateUrlAndTitle(any(), eq("https://example.com/article"), eq("Headline"), eq(false))
+    }
+
+    @Test
+    fun whenAddNewTabAfterExistingTabAndPrefetchDisabledThenTitleAndFaviconNotFetched() = runTest {
+        tabManagerFeatureFlags.backgroundTabPrefetch().setRawStoredState(State(enable = false))
+        val fetcher: PageTitleFetcher = mock()
+        val faviconManager: FaviconManager = mock()
+        val testee = tabDataRepository(pageTitleFetcher = fetcher, faviconManager = faviconManager)
+
+        testee.addNewTabAfterExistingTab("https://example.com/article", "tabid")
+        coroutinesTestRule.testScope.testScheduler.advanceUntilIdle()
+
+        verify(fetcher, never()).fetchTitle(any())
+        verify(faviconManager, never()).tryFetchFaviconForUrl(any(), any())
+    }
+
+    @Test
+    fun whenAddNewTabAfterExistingTabThenFaviconFetched() = runTest {
+        val faviconManager: FaviconManager = mock()
+        val testee = tabDataRepository(faviconManager = faviconManager)
+
+        testee.addNewTabAfterExistingTab("https://example.com/article", "tabid")
+        coroutinesTestRule.testScope.testScheduler.advanceUntilIdle()
+
+        verify(faviconManager).tryFetchFaviconForUrl(any(), eq("https://example.com/article"))
+    }
+
+    @Test
+    fun whenAddNewTabAfterExistingTabAndTabViewedBeforeTitleFetchedThenTitleNotUpdated() = runTest {
+        val fetcher: PageTitleFetcher = mock()
+        whenever(fetcher.fetchTitle(any())).thenReturn("Headline")
+        whenever(mockDao.tab(any())).thenReturn(TabEntity(tabId = "new", viewed = true))
+        val testee = tabDataRepository(pageTitleFetcher = fetcher)
+
+        testee.addNewTabAfterExistingTab("https://example.com/article", "tabid")
+        coroutinesTestRule.testScope.testScheduler.advanceUntilIdle()
+
+        verify(mockDao, never()).updateUrlAndTitle(any(), anyOrNull(), anyOrNull(), any())
     }
 
     @Test
@@ -410,6 +473,7 @@ class TabDataRepositoryTest {
         verify(mockDao).deleteTabAndUpdateSelection(any())
         assertNotSame(siteData, testee.retrieveSiteData(addedTabId))
         verify(mockTabVisitedSitesRepository).clearTab(addedTabId)
+        verify(pageContextJSHelper).clearTab(addedTabId)
     }
 
     @Test
@@ -433,6 +497,7 @@ class TabDataRepositoryTest {
         verify(mockDuckChatContextualDataStore).clearTabChatUrl("current")
         verify(mockTabVisitedSitesRepository).clearTab("current")
         verify(mockNativeInputStatePublisher).clearTab("current")
+        verify(pageContextJSHelper).clearTab("current")
         assertNotSame(siteData, testee.retrieveSiteData("current"))
         testee.update("current", site)
         verify(mockDao, times(2)).updateUrlAndTitle("current", "https://example.com", "Example", true)
@@ -489,6 +554,9 @@ class TabDataRepositoryTest {
         verify(mockDuckChatContextualDataStore).clearAll()
         verify(mockTabVisitedSitesRepository).clearAll()
         verify(mockNativeInputStatePublisher).clearAll()
+        verify(pageContextJSHelper).clearAll()
+        verify(mockDao, never()).tabs()
+        org.mockito.kotlin.verifyNoMoreInteractions(pageContextJSHelper)
         assertNotSame(siteData, testee.retrieveSiteData(addedTabId))
     }
 
@@ -624,6 +692,7 @@ class TabDataRepositoryTest {
         currentSelectedTabId = testee.liveSelectedTab.blockingObserve()?.tabId
         assertEquals(currentSelectedTabId, sourceTab.tabId)
         verify(mockTabVisitedSitesRepository).clearTab("tabToDeleteId")
+        verify(pageContextJSHelper).clearTab("tabToDeleteId")
     }
 
     @Test
@@ -914,6 +983,7 @@ class TabDataRepositoryTest {
             verify(mockDuckChatContextualDataStore).clearTabChatUrl(tabId)
             verify(mockTabVisitedSitesRepository).clearTab(tabId)
             verify(mockNativeInputStatePublisher).clearTab(tabId)
+            verify(pageContextJSHelper).clearTab(tabId)
         }
     }
 
@@ -933,6 +1003,7 @@ class TabDataRepositoryTest {
             verify(mockDuckChatContextualDataStore).clearTabChatUrl(tabId)
             verify(mockTabVisitedSitesRepository).clearTab(tabId)
             verify(mockNativeInputStatePublisher).clearTab(tabId)
+            verify(pageContextJSHelper).clearTab(tabId)
         }
     }
 
@@ -1025,6 +1096,7 @@ class TabDataRepositoryTest {
         verify(mockWebViewSessionStorage).deleteSession(TAB_ID)
         verify(mockTabVisitedSitesRepository).clearTab(TAB_ID)
         verify(mockNativeInputStatePublisher).clearTab(TAB_ID)
+        verify(pageContextJSHelper).clearTab(TAB_ID)
     }
 
     private fun tabDataRepository(
@@ -1042,6 +1114,7 @@ class TabDataRepositoryTest {
         tabVisitedSitesRepository: TabVisitedSitesRepository = mockTabVisitedSitesRepository,
         nativeInputStatePublisher: NativeInputStatePublisher = mockNativeInputStatePublisher,
         duckAiTabSessionRepository: DuckAiTabSessionRepository = mock(),
+        pageTitleFetcher: PageTitleFetcher = mock(),
     ): TabDataRepository {
         return TabDataRepository(
             dao,
@@ -1069,6 +1142,8 @@ class TabDataRepositoryTest {
             tabVisitedSitesRepository,
             nativeInputStatePublisher,
             duckAiTabSessionRepository,
+            pageTitleFetcher,
+            pageContextJSHelper,
         )
     }
 
@@ -1097,6 +1172,7 @@ class TabDataRepositoryTest {
         verify(mockDuckChatContextualDataStore, never()).clearTabChatUrl(tabId)
         verify(mockTabVisitedSitesRepository, never()).clearTab(tabId)
         verify(mockNativeInputStatePublisher, never()).clearTab(tabId)
+        verify(pageContextJSHelper, never()).clearTab(tabId)
     }
 
     private fun now(): LocalDateTime {

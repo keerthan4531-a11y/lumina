@@ -20,6 +20,10 @@ import com.duckduckgo.app.statistics.pixels.Pixel
 import com.duckduckgo.di.scopes.AppScope
 import com.duckduckgo.networkprotection.api.NetworkProtectionState
 import com.duckduckgo.pir.impl.PirRemoteFeatures
+import com.duckduckgo.pir.impl.brokers.BrokerJsonUpdateFailureReason
+import com.duckduckgo.pir.impl.models.RemovedProfileWithIdentifierFound.ChangedField
+import com.duckduckgo.pir.impl.models.scheduling.JobRecord.OptOutJobRecord.OptOutJobStatus
+import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_APP_SETTINGS_CLICK
 import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_BG_STATS
 import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_BROKER_ACTION_FAILED
 import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_BROKER_CUSTOM_STATS_14DAY_CONFIRMED_OPTOUT
@@ -31,6 +35,7 @@ import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_BROKER_CUSTOM_STATS_42DAY_UNC
 import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_BROKER_CUSTOM_STATS_7DAY_CONFIRMED_OPTOUT
 import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_BROKER_CUSTOM_STATS_7DAY_UNCONFIRMED_OPTOUT
 import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_BROKER_CUSTOM_STATS_OPTOUT_PROFILE_REAPPEARED
+import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_BROKER_CUSTOM_STATS_OPTOUT_REMOVED_IDENTIFIER_FOUND
 import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_BROKER_CUSTOM_STATS_OPTOUT_SUBMIT_SUCCESSRATE
 import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_BUNDLE_BROKER_JSON_FAILURE
 import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_BUNDLE_BROKER_JSON_LOADED
@@ -57,6 +62,12 @@ import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_FOREGROUND_RUN_COMPLETED
 import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_FOREGROUND_RUN_LOW_MEMORY
 import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_FOREGROUND_RUN_STARTED
 import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_FOREGROUND_RUN_START_FAILED
+import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_FREEMIUM_MAINTENANCE_SCAN_SKIPPED
+import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_FREEMIUM_NOTIFICATION_OPENED_FIRST_SCAN_COMPLETE
+import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_FREEMIUM_NOTIFICATION_SENT_FIRST_SCAN_COMPLETE
+import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_FREEMIUM_SETTINGS_ENTRY_POINT_CLICKED
+import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_FREEMIUM_SETTINGS_ENTRY_POINT_IMPRESSION
+import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_FREEMIUM_UPSELL
 import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_INITIAL_SCAN_DURATION
 import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_INITIAL_SCAN_INCOMPLETE
 import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_INTERACTION_DAU
@@ -64,6 +75,11 @@ import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_INTERACTION_MAU
 import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_INTERACTION_WAU
 import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_INTERNAL_SECURE_STORAGE_UNAVAILABLE
 import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_MANUAL_RESET
+import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_NOTIFICATION_PERMISSION_GRANTED
+import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_NOTIFICATION_PERMISSION_PROMPT_ACCEPTED
+import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_NOTIFICATION_PERMISSION_PROMPT_DISMISSED
+import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_NOTIFICATION_PERMISSION_PROMPT_SHOWN
+import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_NOTIFICATION_SENT_FIRST_SCAN_COMPLETE
 import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_OPTOUT_INVALID_EVENT
 import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_OPTOUT_STAGE_CAPTCHA_PARSE
 import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_OPTOUT_STAGE_CAPTCHA_SEND
@@ -95,7 +111,7 @@ import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_UPDATE_BROKER_FAILURE
 import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_UPDATE_BROKER_SUCCESS
 import com.duckduckgo.pir.impl.pixels.PirPixel.PIR_WEEKLY_CHILD_ORPHANED_OPTOUTS
 import com.duckduckgo.pir.impl.scheduling.PirExecutionType
-import com.squareup.anvil.annotations.ContributesBinding
+import dev.zacsweers.metro.ContributesBinding
 import logcat.logcat
 import javax.inject.Inject
 
@@ -427,44 +443,72 @@ interface PirPixelSender {
     fun reportBrokerOptOutProfileReappeared(brokerUrl: String)
 
     /**
+     * Fired when a stored profile is marked removed although the same scan found a profile with the same
+     * identifier, so only its name or profile URL changed.
+     *
+     * @param brokerUrl The url of the broker where the profile was found.
+     * @param changedField Which part of the match key no longer matched.
+     * @param previousStatus Status of the opt-out job before it was marked removed.
+     */
+    fun reportBrokerOptOutRemovedWithIdentifierFound(
+        brokerUrl: String,
+        changedField: ChangedField,
+        previousStatus: OptOutJobStatus,
+    )
+
+    /**
      * Emits a daily pixel to report that the user is eligible to run PIR.
      */
     fun reportCanRunPir()
 
     /**
      * Emits a pixel to report Daily Active Users for PIR.
+     *
+     * @param isAuthenticated whether the user holds an active subscription that includes PIR, see [com.duckduckgo.pir.impl.PirUserUtils.hasPirSubscription]
      */
-    fun reportDAU()
+    fun reportDAU(isAuthenticated: Boolean)
 
     /**
      * Emits a pixel to report Weekly Active Users for PIR.
+     *
+     * @param isAuthenticated whether the user holds an active subscription that includes PIR, see [com.duckduckgo.pir.impl.PirUserUtils.hasPirSubscription]
      */
-    fun reportWAU()
+    fun reportWAU(isAuthenticated: Boolean)
 
     /**
      * Emits a pixel to report Monthly Active Users for PIR.
+     *
+     * @param isAuthenticated whether the user holds an active subscription that includes PIR, see [com.duckduckgo.pir.impl.PirUserUtils.hasPirSubscription]
      */
-    fun reportMAU()
+    fun reportMAU(isAuthenticated: Boolean)
 
     /**
      * Emits a pixel to report user-interacted Daily Active Users for PIR (the PIR dashboard was presented).
+     *
+     * @param isAuthenticated whether the user holds an active subscription that includes PIR, see [com.duckduckgo.pir.impl.PirUserUtils.hasPirSubscription]
      */
-    fun reportInteractionDAU()
+    fun reportInteractionDAU(isAuthenticated: Boolean)
 
     /**
      * Emits a pixel to report user-interacted Weekly Active Users for PIR (the PIR dashboard was presented).
+     *
+     * @param isAuthenticated whether the user holds an active subscription that includes PIR, see [com.duckduckgo.pir.impl.PirUserUtils.hasPirSubscription]
      */
-    fun reportInteractionWAU()
+    fun reportInteractionWAU(isAuthenticated: Boolean)
 
     /**
      * Emits a pixel to report user-interacted Monthly Active Users for PIR (the PIR dashboard was presented).
+     *
+     * @param isAuthenticated whether the user holds an active subscription that includes PIR, see [com.duckduckgo.pir.impl.PirUserUtils.hasPirSubscription]
      */
-    fun reportInteractionMAU()
+    fun reportInteractionMAU(isAuthenticated: Boolean)
 
     /**
      * Emits a unique pixel (once per install) when the user starts their first PIR scan.
+     *
+     * @param isAuthenticated whether the scan runs under a subscription that includes PIR rather than as a free scan
      */
-    fun reportFirstScanStarted()
+    fun reportFirstScanStarted(isAuthenticated: Boolean)
 
     /**
      * Emits a pixel to report weekly data on orphaned opt-out records on child data brokers that don't have matching profiles on their parent broker.
@@ -490,6 +534,7 @@ interface PirPixelSender {
         parentUrl: String,
         actionId: String,
         actionType: String,
+        isFreeScan: Boolean,
     )
 
     fun reportScanStageEmailGetData(
@@ -507,6 +552,7 @@ interface PirPixelSender {
         durationMs: Long,
         inManualStarted: Boolean,
         parentUrl: String,
+        isFreeScan: Boolean,
     )
 
     suspend fun reportScanNoMatch(
@@ -517,6 +563,7 @@ interface PirPixelSender {
         parentUrl: String,
         actionId: String,
         actionType: String,
+        isFreeScan: Boolean,
     )
 
     suspend fun reportScanError(
@@ -529,6 +576,7 @@ interface PirPixelSender {
         parentUrl: String,
         actionId: String,
         actionType: String,
+        isFreeScan: Boolean,
     )
 
     fun reportOptOutStageStart(
@@ -632,14 +680,24 @@ interface PirPixelSender {
         durationMs: Long,
     )
 
+    /**
+     * @param isFreeScan whether the user has no PIR subscription
+     */
     fun reportUpdateBrokerJsonSuccess(
         brokerJsonFileName: String,
         removedAtMs: Long,
+        isFreeScan: Boolean?,
     )
 
+    /**
+     * @param isFreeScan whether the user has no PIR subscription
+     * @param reason why the broker JSON was not stored
+     */
     fun reportUpdateBrokerJsonFailure(
         brokerJsonFileName: String,
         removedAtMs: Long,
+        isFreeScan: Boolean?,
+        reason: BrokerJsonUpdateFailureReason,
     )
 
     suspend fun reportDownloadMainConfigBEFailure(
@@ -667,9 +725,19 @@ interface PirPixelSender {
         actionId: String,
         errorMessage: String,
         stepType: String,
+        isFreeScan: Boolean,
     )
 
-    fun reportDashboardOpened()
+    fun reportFreemiumUpsell()
+
+    fun reportFreemiumMaintenanceScanSkipped()
+
+    /**
+     * Emits a count and a daily pixel every time the PIR dashboard is presented.
+     *
+     * @param isAuthenticated whether the user holds an active subscription that includes PIR, see [com.duckduckgo.pir.impl.PirUserUtils.hasPirSubscription]
+     */
+    fun reportDashboardOpened(isAuthenticated: Boolean)
 
     fun reportInitialScanIncomplete()
 
@@ -681,6 +749,7 @@ interface PirPixelSender {
         brokerCount: Int,
         executionType: PirExecutionType,
         notificationsPermissionGranted: Boolean,
+        isFreeScan: Boolean,
     )
 
     fun reportBackgroundScanStats(
@@ -703,6 +772,26 @@ interface PirPixelSender {
         executionType: PirExecutionType,
         didCrash: Boolean,
     )
+
+    fun reportFreemiumSettingsEntryPointImpression()
+
+    fun reportFreemiumSettingsEntryPointClicked(ctaState: PirFreemiumCtaState)
+
+    fun reportAppSettingsClick()
+
+    fun reportFreemiumScanCompleteNotificationSent()
+
+    fun reportFreemiumScanCompleteNotificationOpened()
+
+    fun reportScanCompleteNotificationSent()
+
+    fun reportNotificationPermissionPromptShown(promptType: PirNotificationPromptType)
+
+    fun reportNotificationPermissionPromptAccepted(promptType: PirNotificationPromptType)
+
+    fun reportNotificationPermissionPromptDismissed(promptType: PirNotificationPromptType)
+
+    fun reportNotificationPermissionGranted(promptType: PirNotificationPromptType)
 }
 
 @ContributesBinding(AppScope::class)
@@ -1076,36 +1165,50 @@ class RealPirPixelSender @Inject constructor(
         enqueueFire(PIR_BROKER_CUSTOM_STATS_OPTOUT_PROFILE_REAPPEARED, params)
     }
 
+    override fun reportBrokerOptOutRemovedWithIdentifierFound(
+        brokerUrl: String,
+        changedField: ChangedField,
+        previousStatus: OptOutJobStatus,
+    ) {
+        val params = mapOf(
+            PARAM_KEY_BROKER to brokerUrl,
+            PARAM_KEY_CHANGED_FIELD to changedField.toChangedFieldParam(),
+            PARAM_KEY_OPTOUT_STATUS to previousStatus.toOptOutStatusParam(),
+        )
+
+        enqueueFire(PIR_BROKER_CUSTOM_STATS_OPTOUT_REMOVED_IDENTIFIER_FOUND, params)
+    }
+
     override fun reportCanRunPir() {
         enqueueFire(PIR_CAN_RUN_PIR)
     }
 
-    override fun reportDAU() {
-        enqueueFire(PIR_ENGAGEMENT_DAU)
+    override fun reportDAU(isAuthenticated: Boolean) {
+        enqueueFire(PIR_ENGAGEMENT_DAU, usageParams(isAuthenticated))
     }
 
-    override fun reportWAU() {
-        enqueueFire(PIR_ENGAGEMENT_WAU)
+    override fun reportWAU(isAuthenticated: Boolean) {
+        enqueueFire(PIR_ENGAGEMENT_WAU, usageParams(isAuthenticated))
     }
 
-    override fun reportMAU() {
-        enqueueFire(PIR_ENGAGEMENT_MAU)
+    override fun reportMAU(isAuthenticated: Boolean) {
+        enqueueFire(PIR_ENGAGEMENT_MAU, usageParams(isAuthenticated))
     }
 
-    override fun reportInteractionDAU() {
-        enqueueFire(PIR_INTERACTION_DAU, usageParams())
+    override fun reportInteractionDAU(isAuthenticated: Boolean) {
+        enqueueFire(PIR_INTERACTION_DAU, usageParams(isAuthenticated))
     }
 
-    override fun reportInteractionWAU() {
-        enqueueFire(PIR_INTERACTION_WAU, usageParams())
+    override fun reportInteractionWAU(isAuthenticated: Boolean) {
+        enqueueFire(PIR_INTERACTION_WAU, usageParams(isAuthenticated))
     }
 
-    override fun reportInteractionMAU() {
-        enqueueFire(PIR_INTERACTION_MAU, usageParams())
+    override fun reportInteractionMAU(isAuthenticated: Boolean) {
+        enqueueFire(PIR_INTERACTION_MAU, usageParams(isAuthenticated))
     }
 
-    override fun reportFirstScanStarted() {
-        enqueueFire(PIR_FIRST_SCAN_STARTED, usageParams())
+    override fun reportFirstScanStarted(isAuthenticated: Boolean) {
+        enqueueFire(PIR_FIRST_SCAN_STARTED, usageParams(isAuthenticated))
     }
 
     override fun reportWeeklyChildOrphanedOptOuts(
@@ -1137,6 +1240,7 @@ class RealPirPixelSender @Inject constructor(
         parentUrl: String,
         actionId: String,
         actionType: String,
+        isFreeScan: Boolean,
     ) {
         val params = mapOf(
             PARAM_KEY_BROKER to brokerUrl,
@@ -1145,6 +1249,7 @@ class RealPirPixelSender @Inject constructor(
             PARAM_KEY_PARENT to parentUrl,
             PARAM_ACTION_ID to actionId,
             PARAM_KEY_ACTION_TYPE to actionType,
+            PARAM_KEY_FREE_SCAN to isFreeScan.toString(),
         )
 
         fire(PIR_SCAN_STAGE, params)
@@ -1177,6 +1282,7 @@ class RealPirPixelSender @Inject constructor(
         durationMs: Long,
         inManualStarted: Boolean,
         parentUrl: String,
+        isFreeScan: Boolean,
     ) {
         val params = mapOf(
             PARAM_KEY_BROKER to brokerUrl,
@@ -1187,7 +1293,7 @@ class RealPirPixelSender @Inject constructor(
             PARAM_KEY_PARENT to parentUrl,
             PARAM_KEY_VPN_STATE to networkProtectionState.safeIsVpnRunning().toVpnConnectionState(),
             PARAM_KEY_TRACKER_BLOCKING to trackerBlockingState(),
-        )
+        ) + usageParams(isAuthenticated = !isFreeScan)
 
         fire(PIR_SCAN_STAGE_RESULT_MATCHES, params)
     }
@@ -1200,6 +1306,7 @@ class RealPirPixelSender @Inject constructor(
         parentUrl: String,
         actionId: String,
         actionType: String,
+        isFreeScan: Boolean,
     ) {
         val params = mapOf(
             PARAM_KEY_BROKER to brokerUrl,
@@ -1211,7 +1318,7 @@ class RealPirPixelSender @Inject constructor(
             PARAM_KEY_ACTION_TYPE to actionType,
             PARAM_KEY_VPN_STATE to networkProtectionState.safeIsVpnRunning().toVpnConnectionState(),
             PARAM_KEY_TRACKER_BLOCKING to trackerBlockingState(),
-        )
+        ) + usageParams(isAuthenticated = !isFreeScan)
 
         fire(PIR_SCAN_STAGE_RESULT_NO_MATCH, params)
     }
@@ -1226,6 +1333,7 @@ class RealPirPixelSender @Inject constructor(
         parentUrl: String,
         actionId: String,
         actionType: String,
+        isFreeScan: Boolean,
     ) {
         val params = mapOf(
             PARAM_KEY_BROKER to brokerUrl,
@@ -1239,7 +1347,7 @@ class RealPirPixelSender @Inject constructor(
             PARAM_KEY_ACTION_TYPE to actionType,
             PARAM_KEY_VPN_STATE to networkProtectionState.safeIsVpnRunning().toVpnConnectionState(),
             PARAM_KEY_TRACKER_BLOCKING to trackerBlockingState(),
-        )
+        ) + usageParams(isAuthenticated = !isFreeScan)
 
         fire(PIR_SCAN_STAGE_RESULT_ERROR, params)
     }
@@ -1501,24 +1609,18 @@ class RealPirPixelSender @Inject constructor(
     override fun reportUpdateBrokerJsonSuccess(
         brokerJsonFileName: String,
         removedAtMs: Long,
+        isFreeScan: Boolean?,
     ) {
-        val params = mapOf(
-            PARAM_KEY_BROKER_JSON_FILE to brokerJsonFileName,
-            PARAM_KEY_REMOVED_AT to removedAtMs.toString(),
-        )
-
-        fire(PIR_UPDATE_BROKER_SUCCESS, params)
+        fire(PIR_UPDATE_BROKER_SUCCESS, brokerUpdateParams(brokerJsonFileName, removedAtMs, isFreeScan))
     }
 
     override fun reportUpdateBrokerJsonFailure(
         brokerJsonFileName: String,
         removedAtMs: Long,
+        isFreeScan: Boolean?,
+        reason: BrokerJsonUpdateFailureReason,
     ) {
-        val params = mapOf(
-            PARAM_KEY_BROKER_JSON_FILE to brokerJsonFileName,
-            PARAM_KEY_REMOVED_AT to removedAtMs.toString(),
-        )
-
+        val params = brokerUpdateParams(brokerJsonFileName, removedAtMs, isFreeScan) + (PARAM_KEY_REASON to reason.pixelValue)
         fire(PIR_UPDATE_BROKER_FAILURE, params)
     }
 
@@ -1568,6 +1670,7 @@ class RealPirPixelSender @Inject constructor(
         actionId: String,
         errorMessage: String,
         stepType: String,
+        isFreeScan: Boolean,
     ) {
         val params = mapOf(
             PARAM_KEY_BROKER to brokerUrl,
@@ -1576,13 +1679,22 @@ class RealPirPixelSender @Inject constructor(
             PARAM_ACTION_ID to actionId,
             PARAM_KEY_MSG to errorMessage,
             PARAM_KEY_STEP to stepType,
+            PARAM_KEY_FREE_SCAN to isFreeScan.toString(),
         )
 
         fire(PIR_BROKER_ACTION_FAILED, params)
     }
 
-    override fun reportDashboardOpened() {
-        fire(PIR_DASHBOARD_OPENED)
+    override fun reportFreemiumUpsell() {
+        fire(PIR_FREEMIUM_UPSELL)
+    }
+
+    override fun reportFreemiumMaintenanceScanSkipped() {
+        fire(PIR_FREEMIUM_MAINTENANCE_SCAN_SKIPPED)
+    }
+
+    override fun reportDashboardOpened(isAuthenticated: Boolean) {
+        fire(PIR_DASHBOARD_OPENED, usageParams(isAuthenticated))
     }
 
     override fun reportInitialScanIncomplete() {
@@ -1597,6 +1709,7 @@ class RealPirPixelSender @Inject constructor(
         brokerCount: Int,
         executionType: PirExecutionType,
         notificationsPermissionGranted: Boolean,
+        isFreeScan: Boolean,
     ) {
         val params = mapOf(
             PARAM_KEY_DURATION_MS to durationMs.toString(),
@@ -1608,6 +1721,7 @@ class RealPirPixelSender @Inject constructor(
             PARAM_KEY_SCAN_TRIGGER to executionType.toScanTriggerParam(),
             PARAM_KEY_VPN_STATE to networkProtectionState.safeIsVpnRunning().toVpnConnectionState(),
             PARAM_KEY_NOTIFICATIONS_PERMISSION to notificationsPermissionGranted.toString(),
+            PARAM_KEY_FREE_SCAN to isFreeScan.toString(),
         )
 
         fire(PIR_INITIAL_SCAN_DURATION, params)
@@ -1657,11 +1771,60 @@ class RealPirPixelSender @Inject constructor(
         enqueueFire(PIR_SCAN_RENDERER_GONE, params)
     }
 
-    private fun usageParams(): Map<String, String> = mapOf(
-        // hardcoded values for now until we support freemium
-        PARAM_KEY_IS_AUTHENTICATED to "true",
-        PARAM_KEY_FREE_SCAN to "false",
+    override fun reportFreemiumSettingsEntryPointImpression() {
+        fire(PIR_FREEMIUM_SETTINGS_ENTRY_POINT_IMPRESSION)
+    }
+
+    override fun reportFreemiumSettingsEntryPointClicked(ctaState: PirFreemiumCtaState) {
+        fire(PIR_FREEMIUM_SETTINGS_ENTRY_POINT_CLICKED, mapOf(PARAM_KEY_CTA_STATE to ctaState.paramValue))
+    }
+
+    override fun reportAppSettingsClick() {
+        fire(PIR_APP_SETTINGS_CLICK)
+    }
+
+    override fun reportFreemiumScanCompleteNotificationSent() {
+        fire(PIR_FREEMIUM_NOTIFICATION_SENT_FIRST_SCAN_COMPLETE)
+    }
+
+    override fun reportFreemiumScanCompleteNotificationOpened() {
+        fire(PIR_FREEMIUM_NOTIFICATION_OPENED_FIRST_SCAN_COMPLETE)
+    }
+
+    override fun reportScanCompleteNotificationSent() {
+        fire(PIR_NOTIFICATION_SENT_FIRST_SCAN_COMPLETE)
+    }
+
+    override fun reportNotificationPermissionPromptShown(promptType: PirNotificationPromptType) {
+        fire(PIR_NOTIFICATION_PERMISSION_PROMPT_SHOWN, mapOf(PARAM_KEY_PROMPT_TYPE to promptType.paramValue))
+    }
+
+    override fun reportNotificationPermissionPromptAccepted(promptType: PirNotificationPromptType) {
+        fire(PIR_NOTIFICATION_PERMISSION_PROMPT_ACCEPTED, mapOf(PARAM_KEY_PROMPT_TYPE to promptType.paramValue))
+    }
+
+    override fun reportNotificationPermissionPromptDismissed(promptType: PirNotificationPromptType) {
+        fire(PIR_NOTIFICATION_PERMISSION_PROMPT_DISMISSED, mapOf(PARAM_KEY_PROMPT_TYPE to promptType.paramValue))
+    }
+
+    override fun reportNotificationPermissionGranted(promptType: PirNotificationPromptType) {
+        fire(PIR_NOTIFICATION_PERMISSION_GRANTED, mapOf(PARAM_KEY_PROMPT_TYPE to promptType.paramValue))
+    }
+
+    private fun usageParams(isAuthenticated: Boolean): Map<String, String> = mapOf(
+        PARAM_KEY_IS_AUTHENTICATED to isAuthenticated.toString(),
+        PARAM_KEY_FREE_SCAN to (!isAuthenticated).toString(),
     )
+
+    private fun brokerUpdateParams(
+        brokerJsonFileName: String,
+        removedAtMs: Long,
+        isFreeScan: Boolean?,
+    ): Map<String, String> = buildMap {
+        put(PARAM_KEY_BROKER_JSON_FILE, brokerJsonFileName)
+        put(PARAM_KEY_REMOVED_AT, removedAtMs.toString())
+        isFreeScan?.let { put(PARAM_KEY_FREE_SCAN, it.toString()) }
+    }
 
     private fun fire(
         pixel: PirPixel,
@@ -1710,6 +1873,21 @@ class RealPirPixelSender @Inject constructor(
         PirExecutionType.SCHEDULED -> "scheduled"
     }
 
+    private fun ChangedField.toChangedFieldParam(): String = when (this) {
+        ChangedField.NAME -> "name"
+        ChangedField.PROFILE_URL -> "profile_url"
+        ChangedField.NAME_AND_PROFILE_URL -> "name_and_profile_url"
+    }
+
+    private fun OptOutJobStatus.toOptOutStatusParam(): String = when (this) {
+        OptOutJobStatus.NOT_EXECUTED -> "not_executed"
+        OptOutJobStatus.REQUESTED -> "requested"
+        OptOutJobStatus.REMOVED -> "removed"
+        OptOutJobStatus.ERROR -> "error"
+        OptOutJobStatus.PENDING_EMAIL_CONFIRMATION -> "pending_email_confirmation"
+        OptOutJobStatus.REMOVED_BY_USER -> "removed_by_user"
+    }
+
     private fun Long.roundToNearest10Ms(): Long = ((this + 5) / 10) * 10
 
     companion object {
@@ -1729,6 +1907,8 @@ class RealPirPixelSender @Inject constructor(
         private const val PARAM_KEY_FREE_SCAN = "free_scan"
 
         private const val PARAM_KEY_BROKER = "data_broker"
+        private const val PARAM_KEY_CHANGED_FIELD = "changed_field"
+        private const val PARAM_KEY_OPTOUT_STATUS = "optout_status"
         private const val PARAM_KEY_PARENT = "parent"
         private const val PARAM_KEY_STAGE = "stage"
         private const val PARAM_KEY_PATTERN = "pattern"
@@ -1742,6 +1922,7 @@ class RealPirPixelSender @Inject constructor(
         private const val PARAM_KEY_ERROR_DETAILS = "error_details"
         private const val PARAM_KEY_BROKER_JSON_FILE = "data_broker_json_file"
         private const val PARAM_KEY_REMOVED_AT = "removed_at"
+        private const val PARAM_KEY_REASON = "reason"
         private const val PARAM_KEY_MSG = "message"
         private const val PARAM_KEY_STEP = "stepType"
         private const val PARAM_KEY_DURATION_MS = "duration_in_ms"
@@ -1757,5 +1938,7 @@ class RealPirPixelSender @Inject constructor(
         private const val PARAM_KEY_SCAN_TRIGGER = "scan_trigger"
         private const val PARAM_KEY_NOTIFICATIONS_PERMISSION = "notifications_permission_granted"
         private const val PARAM_KEY_DID_CRASH = "did_crash"
+        private const val PARAM_KEY_CTA_STATE = "cta_state"
+        private const val PARAM_KEY_PROMPT_TYPE = "prompt_type"
     }
 }

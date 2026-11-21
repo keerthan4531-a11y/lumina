@@ -16,24 +16,23 @@
 
 plugins {
     id 'com.android.library'
-    id 'kotlin-android'
-    id 'com.squareup.anvil'
+    id 'dev.zacsweers.metro'
     id 'com.google.devtools.ksp'
 }
 
 apply from: "$rootProject.projectDir/gradle/android-library.gradle"
 
 android {
-    anvil {
-        generateDaggerFactories = true // default is false
-    }
     namespace 'com.duckduckgo.sync.internal'
 }
 
 dependencies {
     implementation project(':sync-impl')
+    implementation project(':sync-lib')
     implementation project(':sync-api')
+    implementation project(':navigation-api')
     implementation project(':sync-store')
+    implementation project(':sync-lib')
     implementation project(':di')
     implementation project(':internal-features-api')
     implementation project(':common-utils')
@@ -41,12 +40,10 @@ dependencies {
     implementation project(':persistent-storage-api')
     implementation project(':app-build-config-api')
     implementation project(':browser-api')
+    implementation project(':data-store-api')
 
-    ksp project(':anvil-ksp')
-    implementation project(':anvil-annotations')
-
-    // Dagger
-    implementation Google.dagger
+    ksp project(':codegen-ksp')
+    implementation project(':codegen-annotations')
 
     implementation AndroidX.lifecycle.viewModelKtx
     implementation AndroidX.lifecycle.runtime.ktx
@@ -60,7 +57,9 @@ dependencies {
     implementation "com.journeyapps:zxing-android-embedded:_"
     implementation "com.google.zxing:core:_"
 
+    implementation Square.moshi
     implementation "com.squareup.logcat:logcat:_"
+    implementation Square.retrofit2.converter.moshi
 
     // Testing dependencies
     testImplementation "org.mockito.kotlin:mockito-kotlin:_"
@@ -70,6 +69,7 @@ dependencies {
     testImplementation CashApp.turbine
     testImplementation AndroidX.archCore.testing
     testImplementation project(path: ':common-test')
+    testImplementation project(path: ':feature-toggles-test')
     testImplementation(KotlinX.coroutines.test) {
         exclude group: "org.jetbrains.kotlinx", module: "kotlinx-coroutines-debug"
     }

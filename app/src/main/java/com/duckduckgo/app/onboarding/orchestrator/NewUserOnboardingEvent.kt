@@ -18,7 +18,7 @@ package com.duckduckgo.app.onboarding.orchestrator
 
 import com.duckduckgo.app.browser.omnibar.OmnibarType
 import com.duckduckgo.app.onboarding.OnboardingPreference
-import com.duckduckgo.app.onboarding.ui.page.configdriven.DownloadReasonSelection
+import com.duckduckgo.app.onboarding.ui.page.welcome.DownloadReasonSelection
 import com.duckduckgo.onboarding.api.LinearOnboardingEvent
 import com.duckduckgo.onboarding.api.OnboardingSingleChoiceDataPlugin.Option
 
@@ -71,6 +71,11 @@ sealed interface NewUserOnboardingEvent : LinearOnboardingEvent {
     data object PasswordImportErrorRetryRequested : NewUserOnboardingEvent
 
     data object PasswordImportErrorCancelled : NewUserOnboardingEvent
+
+    /** Keeps the migration default-browser step open; the system prompt's outcome arrives as [DefaultBrowserPromptFinished]. */
+    data object MigrationSetDefaultBrowserRequested : NewUserOnboardingEvent
+
+    data object MigrationDefaultBrowserSkipped : NewUserOnboardingEvent
 }
 
 sealed interface PasswordImportResult {

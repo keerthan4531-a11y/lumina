@@ -27,6 +27,7 @@ import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewPropertyAnimator
 import android.view.animation.AccelerateDecelerateInterpolator
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.core.os.BundleCompat
@@ -35,6 +36,7 @@ import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.doOnLayout
 import androidx.core.view.doOnPreDraw
 import androidx.core.view.isGone
+import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.fragment.app.activityViewModels
 import androidx.fragment.app.viewModels
@@ -42,15 +44,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.flowWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.duckduckgo.anvil.annotations.InjectWith
+import com.airbnb.lottie.LottieAnimationView
+import com.duckduckgo.codegen.annotations.InjectWith
 import com.duckduckgo.common.ui.DuckDuckGoFragment
 import com.duckduckgo.common.ui.view.toPx
-import com.duckduckgo.common.utils.DispatcherProvider
 import com.duckduckgo.common.utils.FragmentViewModelFactory
 import com.duckduckgo.di.scopes.FragmentScope
-import com.duckduckgo.sync.impl.SyncFeature
 import com.duckduckgo.sync.impl.databinding.FragmentReadSyncCodeCameraBinding
 import com.duckduckgo.sync.impl.ui.SyncEntryPoint
+import com.duckduckgo.sync.impl.ui.SyncLaunchSource
 import com.duckduckgo.sync.impl.ui.pairing.read.ReadSyncCodeViewModel
 import com.duckduckgo.sync.impl.ui.pairing.read.camera.ReadSyncCodeCameraIntroViewModel.Command
 import com.duckduckgo.sync.impl.ui.pairing.read.camera.ReadSyncCodeCameraIntroViewModel.Command.ExpandScannerCutout
@@ -66,7 +68,6 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 @InjectWith(FragmentScope::class)
@@ -82,22 +83,21 @@ class ReadSyncCodeCameraFragment : DuckDuckGoFragment() {
             "Missing fragment argument: '$ENTRY_POINT_ARG'"
         }
 
+    private val launchSource: SyncLaunchSource
+        get() = requireNotNull(BundleCompat.getSerializable(requireArguments(), LAUNCH_SOURCE_ARG, SyncLaunchSource::class.java)) {
+            "Missing fragment argument: '$LAUNCH_SOURCE_ARG'"
+        }
+
     @Inject
     lateinit var viewModelFactory: FragmentViewModelFactory
 
     @Inject
     lateinit var syncCodeViewModelFactory: ReadSyncCodeViewModel.Factory
 
-    @Inject
-    lateinit var syncFeature: SyncFeature
-
-    @Inject
-    lateinit var dispatchers: DispatcherProvider
-
     private val animationViewModel by viewModels<ReadSyncCodeCameraIntroViewModel> { viewModelFactory }
 
     private val syncCodeViewModel by activityViewModels<ReadSyncCodeViewModel> {
-        ReadSyncCodeViewModel.Factory.Provider(syncCodeViewModelFactory, entryPoint)
+        ReadSyncCodeViewModel.Factory.Provider(syncCodeViewModelFactory, entryPoint, launchSource)
     }
 
     private val cameraPermissionLauncher = registerForActivityResult(
@@ -108,6 +108,10 @@ class ReadSyncCodeCameraFragment : DuckDuckGoFragment() {
 
     private var resetAnimationListener: OneShotPreDrawListener? = null
     private var cutoutAnimator: ValueAnimator? = null
+    private var introFadeOutAnimator: ViewPropertyAnimator? = null
+
+    private val introAnimation: LottieAnimationView
+        get() = binding.includeIntro.introAnimation
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -125,8 +129,8 @@ class ReadSyncCodeCameraFragment : DuckDuckGoFragment() {
         super.onViewCreated(view, savedInstanceState)
 
         configureIntroAnimation()
-        configureReadyToScanButtons()
-        configureGoToSettingsButton()
+        configureGotItButton()
+        configureChangePermissionsButton()
         configureScanner()
         configureCutout()
 
@@ -141,17 +145,17 @@ class ReadSyncCodeCameraFragment : DuckDuckGoFragment() {
 
     override fun onPause() {
         binding.includeCamera.barcodeView.pause()
-        binding.includeIntro.introAnimation.pauseAnimation()
+        introAnimation.pauseAnimation()
 
         // onPause can fire while the view is still on screen so rewinding immediately
         // would show a visible jump. By the next pre-draw the view is guaranteed
         // to be off-screen, so the rewind is never seen.
         resetAnimationListener?.removeListener()
-        resetAnimationListener = binding.includeIntro.introAnimation.doOnPreDraw {
+        resetAnimationListener = introAnimation.doOnPreDraw {
             resetAnimationListener = null
-            val binding = _binding ?: return@doOnPreDraw
+            if (_binding == null) return@doOnPreDraw
             if (!animationViewModel.viewState.value.animationFinished) {
-                binding.includeIntro.introAnimation.progress = 0f
+                introAnimation.progress = 0f
             }
         }
 
@@ -170,6 +174,8 @@ class ReadSyncCodeCameraFragment : DuckDuckGoFragment() {
     override fun onDestroyView() {
         cutoutAnimator?.cancel()
         cutoutAnimator = null
+        introFadeOutAnimator?.cancel()
+        introFadeOutAnimator = null
         resetAnimationListener = null
         _binding = null
         super.onDestroyView()
@@ -190,17 +196,20 @@ class ReadSyncCodeCameraFragment : DuckDuckGoFragment() {
     }
 
     private fun renderIntroAnimationViewState(viewState: ViewState) {
-        binding.includeIntro.root.isVisible = viewState.viewMode == ViewMode.Intro
+        renderIntroOverCamera(isVisible = viewState.viewMode == ViewMode.Intro)
+
         binding.includeNoPermission.root.isVisible = viewState.viewMode == ViewMode.NoCameraPermission
-        binding.includeCamera.root.isVisible = viewState.viewMode == ViewMode.Camera
+
         binding.includeNoHardware.root.isVisible = viewState.viewMode == ViewMode.NoCameraAvailable
 
-        val isAnimationFinished = viewState.animationFinished
-        if (isAnimationFinished) {
-            binding.includeIntro.introAnimation.progress = 1f
+        val isCameraMode = viewState.viewMode == ViewMode.Camera
+        binding.includeCamera.root.isVisible = viewState.showCameraPreview
+        binding.includeCamera.scannerHeader.isInvisible = !isCameraMode
+        binding.includeCamera.scannerOverlay.isCutoutVisible = isCameraMode
+
+        if (viewState.animationFinished) {
+            introAnimation.progress = 1f
         }
-        binding.includeIntro.readyToScanSecondaryButton.isGone = isAnimationFinished
-        binding.includeIntro.readyToScanPrimaryButton.isVisible = isAnimationFinished
     }
 
     private fun processIntroAnimationCommand(command: Command) {
@@ -208,7 +217,7 @@ class ReadSyncCodeCameraFragment : DuckDuckGoFragment() {
             PlayIntroAnimation -> {
                 resetAnimationListener?.removeListener()
                 resetAnimationListener = null
-                binding.includeIntro.introAnimation.playAnimation()
+                introAnimation.playAnimation()
             }
 
             RequestCameraPermission -> {
@@ -233,56 +242,79 @@ class ReadSyncCodeCameraFragment : DuckDuckGoFragment() {
         }
     }
 
-    private fun configureIntroAnimation() {
-        binding.includeIntro.introAnimation.addAnimatorListener(
-            object : AnimatorListenerAdapter() {
-                private var cancelled = false
+    private fun renderIntroOverCamera(isVisible: Boolean) {
+        val intro = binding.includeIntro.root
+        when {
+            isVisible -> {
+                introFadeOutAnimator?.cancel()
+                introFadeOutAnimator = null
+                intro.alpha = 1f
+                intro.isVisible = true
+            }
 
-                override fun onAnimationStart(animation: Animator) {
-                    cancelled = false
-                }
-
-                override fun onAnimationCancel(animation: Animator) {
-                    cancelled = true
-                }
-
-                override fun onAnimationEnd(animation: Animator) {
-                    if (!cancelled) {
-                        animationViewModel.onAnimationFinished()
+            intro.isVisible && introFadeOutAnimator == null -> {
+                introFadeOutAnimator = intro.animate()
+                    .alpha(0f)
+                    .setDuration(INTRO_FADE_OUT_DURATION_MS)
+                    .withEndAction {
+                        introFadeOutAnimator = null
+                        intro.isGone = true
+                        intro.alpha = 1f
                     }
-                }
-            },
-        )
+                    .apply { start() }
+            }
+        }
     }
 
-    private fun configureReadyToScanButtons() {
-        val listener = View.OnClickListener {
-            if (binding.includeIntro.introAnimation.isAnimating) {
-                binding.includeIntro.introAnimation.cancelAnimation()
+    private fun configureIntroAnimation() {
+        introAnimation.addAnimatorListener(createIntroAnimationListener())
+    }
+
+    private fun createIntroAnimationListener(): Animator.AnimatorListener {
+        return object : AnimatorListenerAdapter() {
+            private var cancelled = false
+
+            override fun onAnimationStart(animation: Animator) {
+                cancelled = false
+            }
+
+            override fun onAnimationCancel(animation: Animator) {
+                cancelled = true
+            }
+
+            override fun onAnimationEnd(animation: Animator) {
+                if (!cancelled) {
+                    animationViewModel.onAnimationFinished()
+                }
+            }
+        }
+    }
+
+    private fun configureGotItButton() {
+        binding.includeIntro.gotItButton.setOnClickListener {
+            if (introAnimation.isAnimating) {
+                introAnimation.cancelAnimation()
             }
             animationViewModel.onScanButtonClicked()
         }
-        binding.includeIntro.readyToScanSecondaryButton.setOnClickListener(listener)
-        binding.includeIntro.readyToScanPrimaryButton.setOnClickListener(listener)
     }
 
-    private fun configureGoToSettingsButton() {
-        binding.includeNoPermission.goToPermissionsSettingsButton.setOnClickListener {
+    private fun configureChangePermissionsButton() {
+        binding.includeNoPermission.changePermissionsButton.setOnClickListener {
             animationViewModel.onGoToPermissionSettingsClicked()
         }
     }
 
     private fun configureScanner() {
         viewLifecycleOwner.lifecycleScope.launch {
-            val restrictToQr = withContext(dispatchers.io()) {
-                syncFeature.restrictScannedBarcodesToQrTypes().isEnabled()
-            }
-            if (restrictToQr) {
-                binding.includeCamera.barcodeView.decoderFactory = DefaultDecoderFactory(listOf(QR_CODE))
-            }
+            binding.includeCamera.barcodeView.decoderFactory = DefaultDecoderFactory(listOf(QR_CODE))
 
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                binding.includeCamera.barcodeView.decodeSingle { barcode ->
+                binding.includeCamera.barcodeView.decodeContinuous { barcode ->
+                    // We run the camera behind the intro, but we don't want to pick up a code
+                    // until the user has seen the instructions.
+                    if (animationViewModel.viewState.value.viewMode != ViewMode.Camera) return@decodeContinuous
+                    binding.includeCamera.barcodeView.stopDecoding()
                     syncCodeViewModel.processScannedCode(barcode.text)
                 }
                 try {
@@ -337,9 +369,16 @@ class ReadSyncCodeCameraFragment : DuckDuckGoFragment() {
 
     companion object {
         private const val ENTRY_POINT_ARG = "entry_point"
+        private const val LAUNCH_SOURCE_ARG = "launch_source"
 
-        fun instance(entryPoint: SyncEntryPoint) = ReadSyncCodeCameraFragment().apply {
-            arguments = bundleOf(ENTRY_POINT_ARG to entryPoint)
+        fun instance(
+            entryPoint: SyncEntryPoint,
+            launchSource: SyncLaunchSource,
+        ) = ReadSyncCodeCameraFragment().apply {
+            arguments = bundleOf(
+                ENTRY_POINT_ARG to entryPoint,
+                LAUNCH_SOURCE_ARG to launchSource,
+            )
         }
 
         private const val CUTOUT_FRACTION_START = 0.53f
@@ -349,5 +388,7 @@ class ReadSyncCodeCameraFragment : DuckDuckGoFragment() {
 
         private const val CUTOUT_ANIMATION_START_DELAY_MS = 100L
         private const val CUTOUT_ANIMATION_DURATION_MS = 450L
+
+        private const val INTRO_FADE_OUT_DURATION_MS = 200L
     }
 }

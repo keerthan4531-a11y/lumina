@@ -19,7 +19,7 @@ package com.duckduckgo.app.onboarding.orchestrator
 import com.duckduckgo.onboarding.api.LinearOnboardingStepId
 
 /**
- * Stable identifiers for the steps composed by [NewUserOnboardingPlanProvider].
+ * Stable identifiers for the steps composed by [NewUserOnboardingPlanProvider] and [DeviceMigrationPlanProvider].
  */
 internal object NewUserOnboardingStepIds {
     const val INTRO_ANIMATION: LinearOnboardingStepId = "intro_animation"
@@ -32,7 +32,6 @@ internal object NewUserOnboardingStepIds {
     const val AI_COMPARISON_CHART: LinearOnboardingStepId = "ai_comparison_chart"
     const val DUCK_AI_DEMO: LinearOnboardingStepId = "duck_ai_demo"
     const val DEFAULT_BROWSER_PROMPT: LinearOnboardingStepId = "default_browser_prompt"
-    const val ADD_TO_DOCK: LinearOnboardingStepId = "add_to_dock"
     const val WIDGET_PROMPT: LinearOnboardingStepId = "widget_prompt"
     const val ADD_WIDGET: LinearOnboardingStepId = "add_widget"
     const val PASSWORD_IMPORT: LinearOnboardingStepId = "password_import"
@@ -46,4 +45,8 @@ internal object NewUserOnboardingStepIds {
     const val MODEL_PROVIDER: LinearOnboardingStepId = "model_provider"
     const val TOGGLE_POSITION: LinearOnboardingStepId = "toggle_position"
     const val DUCK_AI_STATE: LinearOnboardingStepId = "duck_ai_state"
+    const val MIGRATION_INTRO_ANIMATION: LinearOnboardingStepId = "migration_intro_animation"
+    const val MIGRATION_NOTIFICATION_PERMISSION: LinearOnboardingStepId = "migration_notification_permission"
+    const val MIGRATION_DEFAULT_BROWSER: LinearOnboardingStepId = "migration_default_browser"
+    const val MIGRATION_ALL_SET: LinearOnboardingStepId = "migration_all_set"
 }

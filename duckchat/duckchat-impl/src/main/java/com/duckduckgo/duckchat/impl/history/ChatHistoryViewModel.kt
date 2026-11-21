@@ -19,17 +19,18 @@ package com.duckduckgo.duckchat.impl.history
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.duckduckgo.anvil.annotations.ContributesViewModel
 import com.duckduckgo.app.di.AppCoroutineScope
 import com.duckduckgo.app.statistics.pixels.Pixel
 import com.duckduckgo.app.tabs.model.TabRepository
 import com.duckduckgo.browsermode.api.BrowserMode
 import com.duckduckgo.browsermode.api.RegularMode
+import com.duckduckgo.codegen.annotations.ContributesViewModel
 import com.duckduckgo.dataclearing.api.plugin.ClearableData
 import com.duckduckgo.dataclearing.api.plugin.DataClearingTrigger
 import com.duckduckgo.di.scopes.FragmentScope
 import com.duckduckgo.duckchat.api.DuckAiFeatureState
 import com.duckduckgo.duckchat.api.DuckChatEntryPoint
+import com.duckduckgo.duckchat.api.isDuckAiConversation
 import com.duckduckgo.duckchat.impl.DuckChatInternal
 import com.duckduckgo.duckchat.impl.history.ChatHistoryUiState.Loaded
 import com.duckduckgo.duckchat.impl.history.ChatHistoryUiState.Mode
@@ -136,13 +137,33 @@ class ChatHistoryViewModel @Inject constructor(
             DuckChatPixelName.DUCK_CHAT_HISTORY_EMPTY_CTA_TAPPED_COUNT,
             DuckChatPixelName.DUCK_CHAT_HISTORY_EMPTY_CTA_TAPPED_DAILY,
         )
-        duckChat.openDuckChat(DuckChatEntryPoint.CHAT_HISTORY_NEW_CHAT)
+        openNewOrEmptyChat()
     }
 
     /** Toolbar "New chat" action. Kept separate from [onOpenDuckAiClicked] so the two surfaces stay independently instrumentable. */
     fun onNewChatRequested() {
         pixel.fireCountAndDaily(DuckChatPixelName.DUCK_CHAT_HISTORY_NEW_CHAT_TAPPED_COUNT, DuckChatPixelName.DUCK_CHAT_HISTORY_NEW_CHAT_TAPPED_DAILY)
-        duckChat.openDuckChat(DuckChatEntryPoint.CHAT_HISTORY_NEW_CHAT)
+        openNewOrEmptyChat()
+    }
+
+    /** Fire mode has its own tabs, so only regular mode looks for an empty chat in [tabRepository]. */
+    private fun openNewOrEmptyChat() {
+        viewModelScope.launch {
+            val emptyChatTabId = if (browserMode == BrowserMode.REGULAR) findEmptyChatTabId() else null
+            if (emptyChatTabId != null) {
+                navigationChannel.trySend(NavigationEvent.OpenExistingTab(emptyChatTabId))
+            } else {
+                duckChat.openDuckChat(DuckChatEntryPoint.CHAT_HISTORY_NEW_CHAT)
+            }
+        }
+    }
+
+    private suspend fun findEmptyChatTabId(): String? {
+        val emptyChats = tabRepository.getTabs().filter { tab ->
+            tab.url?.toUri()?.let { duckChat.isDuckChatUrl(it) && !it.isDuckAiConversation(duckChat) } == true
+        }
+        val selectedTabId = tabRepository.getSelectedTab()?.tabId
+        return (emptyChats.firstOrNull { it.tabId == selectedTabId } ?: emptyChats.firstOrNull())?.tabId
     }
 
     fun onFireIconClicked() {
@@ -280,28 +301,6 @@ class ChatHistoryViewModel @Inject constructor(
         controls.update { it.copy(confirmation = null) }
     }
 
-    fun onEnterSelectMode() {
-        pixel.fireCountAndDaily(
-            DuckChatPixelName.DUCK_CHAT_HISTORY_SELECT_MODE_ENTERED_COUNT,
-            DuckChatPixelName.DUCK_CHAT_HISTORY_SELECT_MODE_ENTERED_DAILY,
-        )
-        controls.update { it.copy(mode = Mode.Selecting(emptySet())) }
-    }
-
-    fun onChatsProtectionClicked() {
-        viewModelScope.launch {
-            val sourceTab = tabRepository.getSelectedTab()
-            val fromChatTab = sourceTab?.url?.let { duckChat.isDuckChatUrl(it.toUri()) } == true
-            navigationChannel.trySend(
-                NavigationEvent.OpenChatProtection(
-                    url = duckChat.getChatProtectionUrl(),
-                    sourceTabId = sourceTab?.tabId,
-                    inNewTab = !fromChatTab,
-                ),
-            )
-        }
-    }
-
     fun onSelectionToggled(chatId: String) {
         controls.update { c ->
             val mode = c.mode as? Mode.Selecting ?: return@update c
@@ -383,7 +382,8 @@ class ChatHistoryViewModel @Inject constructor(
         if (items.isEmpty()) return ChatHistoryUiState.Empty
         val (pinned, recent) = items.partition { it.pinned }
         val effectiveMode = when (val mode = controls.mode) {
-            // Keep Selecting even when empty — collapsing here would make onEnterSelectMode emit no state change.
+            // Keep Selecting even when the reconciled selection is empty — controls is still in select
+            // mode, and collapsing only the derived mode would desync it from isSelectMode() and back handling.
             is Mode.Selecting -> Mode.Selecting(mode.selectedChatIds intersect items.mapTo(mutableSetOf()) { it.chatId })
             Mode.Default -> Mode.Default
         }
@@ -423,7 +423,7 @@ class ChatHistoryViewModel @Inject constructor(
 
     sealed interface NavigationEvent {
         data class OpenChat(val url: String, val sourceTabId: String?) : NavigationEvent
-        data class OpenChatProtection(val url: String, val sourceTabId: String?, val inNewTab: Boolean) : NavigationEvent
+        data class OpenExistingTab(val tabId: String) : NavigationEvent
         data class OpenRename(val chatId: String, val currentTitle: String) : NavigationEvent
         data class ShowDownloadComplete(val fileName: String) : NavigationEvent
         data class ShowBulkDownloadComplete(val count: Int) : NavigationEvent

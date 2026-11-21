@@ -18,17 +18,19 @@ package com.duckduckgo.browser.ui.newtab.hatch
 
 import android.annotation.SuppressLint
 import android.net.Uri
+import androidx.annotation.StringRes
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.duckduckgo.anvil.annotations.ContributesViewModel
 import com.duckduckgo.app.browser.DuckDuckGoUrlDetector
 import com.duckduckgo.app.statistics.pixels.Pixel
 import com.duckduckgo.app.statistics.pixels.Pixel.PixelType.Count
 import com.duckduckgo.app.statistics.pixels.Pixel.PixelType.Daily
 import com.duckduckgo.app.tabs.model.TabRepository
+import com.duckduckgo.browser.ui.R
 import com.duckduckgo.browsermode.api.BrowserMode
 import com.duckduckgo.browsermode.api.BrowserModeDataProvider
+import com.duckduckgo.codegen.annotations.ContributesViewModel
 import com.duckduckgo.common.utils.DispatcherProvider
 import com.duckduckgo.di.scopes.ViewScope
 import com.duckduckgo.duckchat.api.DuckChat
@@ -37,6 +39,8 @@ import com.duckduckgo.duckchat.api.nativeinput.NativeInputState
 import com.duckduckgo.newtabpage.api.EscapeHatchTarget
 import com.duckduckgo.newtabpage.api.EscapeHatchTargetResolver
 import com.duckduckgo.newtabpage.api.NtpAfterIdleManager
+import com.duckduckgo.settings.api.AfterInactivitySettings
+import com.duckduckgo.settings.api.AfterInactivitySettingsDataProvider
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
 import kotlinx.coroutines.channels.Channel
@@ -62,9 +66,16 @@ class NewTabReturnHatchViewModel @Inject constructor(
     private val duckChatInputModeState: DuckChatInputModeState,
     private val duckDuckGoUrlDetector: DuckDuckGoUrlDetector,
     private val ntpAfterIdleManager: NtpAfterIdleManager,
+    private val afterInactivitySettingsDataProvider: AfterInactivitySettingsDataProvider,
+    private val newTabReturnHatchFeature: NewTabReturnHatchFeature,
     private val escapeHatchTargetResolver: EscapeHatchTargetResolver,
     private val pixel: Pixel,
 ) : ViewModel(), DefaultLifecycleObserver {
+
+    sealed interface AfterInactivityDestinationSummary {
+        data class TextRes(@param:StringRes val resId: Int) : AfterInactivityDestinationSummary
+        data class Url(val url: String) : AfterInactivityDestinationSummary
+    }
 
     data class ViewState(
         val tabTitle: String = "",
@@ -72,11 +83,15 @@ class NewTabReturnHatchViewModel @Inject constructor(
         val tabId: String = "",
         val currentTabId: String = "",
         val shouldShow: Boolean = false,
+        val isIdleReturnSettled: Boolean = false,
         val mode: BrowserMode = BrowserMode.REGULAR,
         val isDuckChat: Boolean = false,
         val isSerp: Boolean = false,
         val tabs: Int = 0,
         val showTabsButton: Boolean = false,
+        val showAfterInactivityEntry: Boolean = false,
+        val afterInactivityDestinationSummary: AfterInactivityDestinationSummary =
+            AfterInactivityDestinationSummary.TextRes(R.string.hatchMenuAfterInactivityOpenNewTab),
     )
 
     sealed class Command {
@@ -92,7 +107,7 @@ class NewTabReturnHatchViewModel @Inject constructor(
     // The target the hatch offers to return to, captured once when the app returns from idle. Driving
     // the hatch from this snapshot (instead of the live last-accessed flow) keeps the displayed tab
     // stable: it never switches to another tab while up, and survives the close/undo toggle.
-    private val snapshotTarget = MutableStateFlow<EscapeHatchTarget?>(null)
+    private val snapshot = MutableStateFlow(IdleReturnSnapshot())
 
     // The mode of the tab being closed, captured when close begins so undo/commit route to the same
     // repo even if the active snapshot changes (e.g. a fresh idle-return) while the snackbar is up.
@@ -104,37 +119,46 @@ class NewTabReturnHatchViewModel @Inject constructor(
         viewModelScope.launch(dispatchers.io()) {
             ntpAfterIdleManager.isAfterIdleReturn.collect { afterIdle ->
                 if (afterIdle) {
-                    snapshotTarget.value = escapeHatchTargetResolver.resolve()
+                    snapshot.value = IdleReturnSnapshot(target = escapeHatchTargetResolver.resolve(), isSettled = true)
                     pendingClose.value = false
                 } else {
-                    snapshotTarget.value = null
+                    snapshot.value = IdleReturnSnapshot()
                 }
             }
         }
     }
 
-    // Driven by the captured [snapshotTarget] (not the live last-accessed flow) so the displayed tab
+    // Driven by the captured [snapshot] target (not the live last-accessed flow) so the displayed tab
     // is stable across the close/undo toggle. For a Regular target, flowTabs both supplies the live
     // tabs count and gates visibility: the hatch hides as soon as the snapshot tab leaves the
     // repository (burned, closed, or purged), so every live ViewModel instance stays in sync without
     // per-instance burn tracking. For a Fire target, visibility tracks the fire repo's flowTabs,
     // while the activity-mode repo supplies the tabs count shown in the tab button.
-    // The tabs button shows only when native input is enabled AND the address bar isn't search-only.
-    // In search-only the hatch mirrors the legacy chrome, which has no tabs entry here.
+    // The tabs button shows only when the address bar isn't search-only, which has no tabs entry here.
     // It is also hidden when the nav bar flag is on: those users get a tabs button in the input-mode
     // nav bar instead, so the hatch shouldn't duplicate it.
     private val shouldShowTabsButton: Flow<Boolean> = combine(
-        duckChat.observeNativeInputFieldUserSettingEnabled(),
         duckChatInputModeState.inputModeCapability,
         duckChat.observeNativeInputNavBarEnabled(),
-    ) { nativeInputEnabled, capability, navBarEnabled ->
-        nativeInputEnabled && capability != NativeInputState.InputMode.SEARCH_ONLY && !navBarEnabled
+    ) { capability, navBarEnabled ->
+        capability != NativeInputState.InputMode.SEARCH_ONLY && !navBarEnabled
     }
 
-    val viewState = snapshotTarget.flatMapLatest { target ->
+    val viewState = snapshot.flatMapLatest { (target, isSettled) ->
         if (target == null) {
-            combine(currentTabRepository.flowTabs, shouldShowTabsButton) { tabs, showTabs ->
-                ViewState(shouldShow = false, tabs = tabs.size, showTabsButton = showTabs)
+            combine(
+                currentTabRepository.flowTabs,
+                shouldShowTabsButton,
+                afterInactivitySettingsDataProvider.settings,
+            ) { tabs, showTabs, afterInactivitySettings ->
+                ViewState(
+                    shouldShow = false,
+                    isIdleReturnSettled = isSettled,
+                    tabs = tabs.size,
+                    showTabsButton = showTabs,
+                    showAfterInactivityEntry = newTabReturnHatchFeature.afterInactivityEntry().isEnabled(),
+                    afterInactivityDestinationSummary = afterInactivitySettings.destinationSummary(),
+                )
             }
         } else {
             val isFireTarget = target.mode == BrowserMode.FIRE
@@ -143,9 +167,11 @@ class NewTabReturnHatchViewModel @Inject constructor(
                 tabRepositoryProvider.forMode(target.mode).flowTabs,
                 currentTabRepository.flowTabs,
                 shouldShowTabsButton,
-                ntpAfterIdleManager.returnToLastTabEnabled,
-            ) { closed, targetTabs, activityTabs, showTabs, returnToLastTabEnabled ->
+                afterInactivitySettingsDataProvider.settings,
+            ) { closed, targetTabs, activityTabs, showTabs, afterInactivitySettings ->
                 val tab = targetTabs.firstOrNull { it.tabId == target.tabId }
+                val returnToLastTabEnabled = afterInactivitySettings is AfterInactivitySettings.NewTabPage &&
+                    afterInactivitySettings.returnToLastTabShortcutEnabled
                 if (!closed && tab != null && returnToLastTabEnabled) {
                     val url = if (isFireTarget) "" else tab.url.orEmpty()
                     ViewState(
@@ -154,14 +180,24 @@ class NewTabReturnHatchViewModel @Inject constructor(
                         tabId = tab.tabId,
                         currentTabId = tab.tabId,
                         shouldShow = true,
+                        isIdleReturnSettled = isSettled,
                         mode = target.mode,
                         isDuckChat = url.isNotEmpty() && duckChat.isDuckChatUrl(Uri.parse(url)),
                         isSerp = url.isNotEmpty() && duckDuckGoUrlDetector.isDuckDuckGoQueryUrl(url),
                         tabs = activityTabs.size,
                         showTabsButton = showTabs,
+                        showAfterInactivityEntry = newTabReturnHatchFeature.afterInactivityEntry().isEnabled(),
+                        afterInactivityDestinationSummary = afterInactivitySettings.destinationSummary(),
                     )
                 } else {
-                    ViewState(shouldShow = false, tabs = activityTabs.size, showTabsButton = showTabs)
+                    ViewState(
+                        shouldShow = false,
+                        isIdleReturnSettled = isSettled,
+                        tabs = activityTabs.size,
+                        showTabsButton = showTabs,
+                        showAfterInactivityEntry = newTabReturnHatchFeature.afterInactivityEntry().isEnabled(),
+                        afterInactivityDestinationSummary = afterInactivitySettings.destinationSummary(),
+                    )
                 }
             }
         }
@@ -183,7 +219,7 @@ class NewTabReturnHatchViewModel @Inject constructor(
         ntpAfterIdleManager.onCloseTabTapped()
         val tabId = viewState.value.currentTabId
         if (tabId.isEmpty()) return
-        pendingCloseMode = snapshotTarget.value?.mode ?: BrowserMode.REGULAR
+        pendingCloseMode = snapshot.value.target?.mode ?: BrowserMode.REGULAR
         val repo = targetRepository
         // Mark the tab deletable now so it disappears from the tab list/switcher immediately
         // (recoverable via undo); the actual delete is committed when the snackbar is dismissed.
@@ -241,4 +277,16 @@ class NewTabReturnHatchViewModel @Inject constructor(
             ntpAfterIdleManager.setReturnToLastTabEnabled(false)
         }
     }
+
+    private fun AfterInactivitySettings.destinationSummary(): AfterInactivityDestinationSummary = when (this) {
+        AfterInactivitySettings.LastUsedTab -> AfterInactivityDestinationSummary.TextRes(R.string.hatchMenuAfterInactivityLastUsedTab)
+        is AfterInactivitySettings.NewTabPage -> AfterInactivityDestinationSummary.TextRes(R.string.hatchMenuAfterInactivityOpenNewTab)
+        is AfterInactivitySettings.SpecificPage -> AfterInactivityDestinationSummary.Url(url)
+    }
 }
+
+// Target and settled flag change together so no emission pairs a settled flag with a stale target.
+private data class IdleReturnSnapshot(
+    val target: EscapeHatchTarget? = null,
+    val isSettled: Boolean = false,
+)

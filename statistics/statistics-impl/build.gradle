@@ -16,19 +16,19 @@
 
 plugins {
     id 'com.android.library'
-    id 'kotlin-android'
     id 'com.google.devtools.ksp'
-    id 'com.squareup.anvil'
+    id 'dev.zacsweers.metro'
     id 'androidx.room'
 }
 
 apply from: "$rootProject.projectDir/gradle/android-library.gradle"
 
 dependencies {
-    ksp project(':anvil-ksp')
+    ksp project(':codegen-ksp')
 
-    implementation project(path: ':anvil-annotations')
+    implementation project(path: ':codegen-annotations')
 
+    implementation project(path: ':app-database')
     implementation project(path: ':statistics-api')
     implementation project(path: ':common-utils')
     implementation project(path: ':di')
@@ -38,6 +38,7 @@ dependencies {
     implementation project(path: ':privacy-config-api')
     implementation project(path: ':data-store-api')
     implementation project(path: ':anrs-api')
+    implementation project(path: ':device-migration-api')
 
     implementation KotlinX.coroutines.core
     implementation KotlinX.coroutines.android
@@ -50,8 +51,6 @@ dependencies {
     implementation Square.retrofit2.adapter.rxJava2
     implementation Square.retrofit2.converter.scalars
 
-    implementation Google.dagger
-
     // Room
     implementation AndroidX.room.runtime
     ksp AndroidX.room.compiler
@@ -62,6 +61,7 @@ dependencies {
     implementation AndroidX.work.rxJava2
 
     implementation "com.squareup.logcat:logcat:_"
+    implementation Square.okHttp3.okHttp
     
     implementation AndroidX.core.ktx
 
@@ -87,25 +87,17 @@ dependencies {
 
     androidTestImplementation AndroidX.test.runner
     androidTestImplementation AndroidX.test.rules
-
-    coreLibraryDesugaring Android.tools.desugarJdkLibs
 }
 
 android {
     sourceSets {
         test.assets.srcDirs += files("$projectDir/schemas")
     }
-    anvil {
-        generateDaggerFactories = true // default is false
-    }
     lintOptions {
         baseline file("lint-baseline.xml")
         abortOnError = !project.hasProperty("abortOnError") || project.property("abortOnError") != "false"
     }
     namespace 'com.duckduckgo.app.statistics'
-    compileOptions {
-        coreLibraryDesugaringEnabled = true
-    }
     buildFeatures {
         buildConfig = true
     }

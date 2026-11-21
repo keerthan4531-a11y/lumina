@@ -19,8 +19,8 @@ package com.duckduckgo.app.onboarding.orchestrator
 import androidx.annotation.StringRes
 import com.duckduckgo.app.onboarding.ui.page.ComparisonChartConfig
 import com.duckduckgo.app.onboarding.ui.page.OnboardingBackground
-import com.duckduckgo.app.onboarding.ui.page.configdriven.ContentConfig
-import com.duckduckgo.app.onboarding.ui.page.configdriven.Embellishment
+import com.duckduckgo.app.onboarding.ui.page.welcome.ContentConfig
+import com.duckduckgo.app.onboarding.ui.page.welcome.Embellishment
 import com.duckduckgo.onboarding.api.OnboardingSingleChoiceDataPlugin.Option
 
 /**
@@ -37,7 +37,6 @@ sealed interface NewUserOnboardingActivityDialog {
     data object AiComparisonChart : NewUserOnboardingActivityDialog
     data class SegmentedComparisonChart(val chart: ComparisonChartConfig) : NewUserOnboardingActivityDialog
     data object DefaultBrowserPrompt : NewUserOnboardingActivityDialog
-    data object AddToDock : NewUserOnboardingActivityDialog
     data object WidgetPrompt : NewUserOnboardingActivityDialog
 
     data object AddWidget : NewUserOnboardingActivityDialog
@@ -87,4 +86,8 @@ sealed interface NewUserOnboardingActivityDialog {
     data class TogglePosition(val options: List<Option>) : NewUserOnboardingActivityDialog
 
     data class DuckAiState(val options: List<Option>) : NewUserOnboardingActivityDialog
+
+    data object MigrationDefaultBrowser : NewUserOnboardingActivityDialog
+
+    data object MigrationAllSet : NewUserOnboardingActivityDialog
 }

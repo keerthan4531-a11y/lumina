@@ -18,7 +18,7 @@ package com.duckduckgo.sync.impl.ui.pairing.read.camera
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.duckduckgo.anvil.annotations.ContributesViewModel
+import com.duckduckgo.codegen.annotations.ContributesViewModel
 import com.duckduckgo.di.scopes.FragmentScope
 import com.duckduckgo.sync.impl.pixels.SyncPixels
 import com.duckduckgo.sync.impl.ui.pairing.read.camera.ReadSyncCodeCameraIntroViewModel.Command.ExpandScannerCutout
@@ -42,10 +42,15 @@ class ReadSyncCodeCameraIntroViewModel @Inject constructor(
     private val isCameraHardwareAvailable = cameraAccess.isHardwareAvailable()
     private val isCameraGrantedOnInit = cameraAccess.isPermissionGranted()
     private var shouldReportCameraPermission = true
+    private var shouldAutoRequestCameraPermission = isCameraHardwareAvailable && !isCameraGrantedOnInit
 
     private val _viewState = MutableStateFlow(
         ViewState(
-            viewMode = if (isCameraHardwareAvailable) ViewMode.Intro else ViewMode.NoCameraAvailable,
+            viewMode = when {
+                !isCameraHardwareAvailable -> ViewMode.NoCameraAvailable
+                !isCameraGrantedOnInit -> ViewMode.NoCameraPermission
+                else -> ViewMode.Intro
+            },
         ),
     )
     val viewState = _viewState.asStateFlow()
@@ -56,23 +61,28 @@ class ReadSyncCodeCameraIntroViewModel @Inject constructor(
     fun requestAnimationStart() = withCameraHardware {
         val state = viewState.value
         if (state.viewMode == ViewMode.Intro && !state.animationFinished) {
-            viewModelScope.launch {
-                _command.send(PlayIntroAnimation)
-            }
+            _command.send(PlayIntroAnimation)
         }
     }
 
     fun refreshCameraPermissionState() = withCameraHardware {
-        if (cameraAccess.isPermissionGranted()) {
-            _viewState.update { state ->
-                val isReadyForCamera = state.viewMode == ViewMode.NoCameraPermission || (state.viewMode == ViewMode.Intro && state.animationFinished)
-                if (isReadyForCamera) {
-                    state.copy(viewMode = ViewMode.Camera)
-                } else {
-                    state
+        val isPermissionGranted = cameraAccess.isPermissionGranted()
+        when {
+            isPermissionGranted -> {
+                _viewState.update { state ->
+                    when {
+                        state.viewMode == ViewMode.NoCameraPermission -> state.copy(viewMode = state.viewModeAfterGrant())
+                        state.viewMode == ViewMode.Intro && state.animationFinished -> state.copy(viewMode = ViewMode.Camera)
+                        else -> state
+                    }
                 }
+                requestCameraActivation()
             }
-            requestCameraActivation()
+
+            shouldAutoRequestCameraPermission -> {
+                shouldAutoRequestCameraPermission = false
+                _command.send(RequestCameraPermission)
+            }
         }
     }
 
@@ -92,9 +102,7 @@ class ReadSyncCodeCameraIntroViewModel @Inject constructor(
             requestCameraActivation()
         } else {
             _viewState.update { it.copy(animationFinished = true) }
-            viewModelScope.launch {
-                _command.send(RequestCameraPermission)
-            }
+            _command.send(RequestCameraPermission)
         }
     }
 
@@ -102,7 +110,7 @@ class ReadSyncCodeCameraIntroViewModel @Inject constructor(
         val isGranted = cameraAccess.isPermissionGranted()
         reportCameraPermissionState(isGranted = isGranted)
         _viewState.update {
-            it.copy(viewMode = if (isGranted) ViewMode.Camera else ViewMode.NoCameraPermission)
+            it.copy(viewMode = if (isGranted) it.viewModeAfterGrant() else ViewMode.NoCameraPermission)
         }
         if (isGranted) {
             requestCameraActivation()
@@ -112,22 +120,27 @@ class ReadSyncCodeCameraIntroViewModel @Inject constructor(
     fun onGoToPermissionSettingsClicked() = withCameraHardware {
         // The user may grant the permission in the system settings, so we allow to capture the pixel again.
         shouldReportCameraPermission = true
-        viewModelScope.launch {
-            _command.send(OpenPermissionSettings)
-        }
+        _command.send(OpenPermissionSettings)
     }
 
-    private fun requestCameraActivation() {
-        if (viewState.value.viewMode == ViewMode.Camera) {
+    private suspend fun requestCameraActivation() {
+        val state = viewState.value
+        if (state.showCameraPreview) {
             // An active camera means the permission is granted. This is where we report grants
             // that skip the permission dialog: a permission granted before this screen opened or
             // one granted from the system settings.
             reportCameraPermissionState(isGranted = true)
-            viewModelScope.launch {
-                _command.send(ResumeCamera)
-                _command.send(ExpandScannerCutout)
-            }
+            _command.send(ResumeCamera)
         }
+        if (state.viewMode == ViewMode.Camera) {
+            _command.send(ExpandScannerCutout)
+        }
+    }
+
+    // We ask for the permission before the intro has played, so a grant leads into the intro, which
+    // hands over to the camera once it finishes.
+    private fun ViewState.viewModeAfterGrant(): ViewMode {
+        return if (!animationFinished) ViewMode.Intro else ViewMode.Camera
     }
 
     private fun reportCameraPermissionState(isGranted: Boolean) {
@@ -139,16 +152,18 @@ class ReadSyncCodeCameraIntroViewModel @Inject constructor(
         )
     }
 
-    private inline fun withCameraHardware(block: () -> Unit) {
-        if (isCameraHardwareAvailable) {
-            block()
-        }
+    private fun withCameraHardware(block: suspend () -> Unit) {
+        if (!isCameraHardwareAvailable) return
+        viewModelScope.launch { block() }
     }
 
     data class ViewState(
         val animationFinished: Boolean = false,
         val viewMode: ViewMode = ViewMode.Intro,
-    )
+    ) {
+        val showCameraPreview: Boolean
+            get() = viewMode == ViewMode.Camera || viewMode == ViewMode.Intro
+    }
 
     enum class ViewMode {
         Intro,

@@ -16,8 +16,7 @@
 
 plugins {
     id 'com.android.library'
-    id 'kotlin-android'
-    id 'com.squareup.anvil'
+    id 'dev.zacsweers.metro'
     id 'com.google.devtools.ksp'
     id 'kotlin-parcelize'
 }
@@ -29,9 +28,6 @@ android {
         baseline file("lint-baseline.xml")
         abortOnError = !project.hasProperty("abortOnError") || project.property("abortOnError") != "false"
     }
-    anvil {
-        generateDaggerFactories = true // default is false
-    }
 
     testOptions {
         unitTests {
@@ -39,16 +35,13 @@ android {
         }
     }
     namespace 'com.duckduckgo.mobile.android.vpn'
-    compileOptions {
-        coreLibraryDesugaringEnabled = true
-    }
 }
 
 dependencies {
-    ksp project(':anvil-ksp')
+    ksp project(':codegen-ksp')
     implementation project(':navigation-api')
     implementation project(':anrs-api')
-    implementation project(':anvil-annotations')
+    implementation project(':codegen-annotations')
     implementation project(':vpn-store')
     implementation project(':vpn-api')
     implementation project(':app-tracking-api')
@@ -67,6 +60,7 @@ dependencies {
     implementation project(':library-loader-api')
     implementation project(':network-protection-api')
     implementation project(':data-store-api')
+    implementation project(':device-migration-api')
     implementation project(':new-tab-page-api')
     implementation project(':subscriptions-api')
 
@@ -94,10 +88,6 @@ dependencies {
 
     // Shimmer
     implementation "com.facebook.shimmer:shimmer:_"
-
-    // Dagger
-    compileOnly "org.glassfish:javax.annotation:10.0-b28"
-    implementation Google.dagger
 
     implementation KotlinX.coroutines.core
 
@@ -140,6 +130,4 @@ dependencies {
     testImplementation project(':vpn-api-test')
     testImplementation project(':feature-toggles-test')
     testImplementation project(':data-store-test')
-
-    coreLibraryDesugaring Android.tools.desugarJdkLibs
 }

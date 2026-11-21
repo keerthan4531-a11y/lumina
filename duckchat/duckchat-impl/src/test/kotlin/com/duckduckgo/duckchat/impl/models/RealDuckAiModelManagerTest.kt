@@ -16,9 +16,13 @@
 
 package com.duckduckgo.duckchat.impl.models
 
+import android.webkit.CookieManager
+import com.duckduckgo.browsermode.api.BrowserMode
 import com.duckduckgo.common.test.CoroutineTestRule
+import com.duckduckgo.cookies.api.CookieManagerProvider
 import com.duckduckgo.duckchat.api.DuckAiHostProvider
 import com.duckduckgo.duckchat.impl.feature.DuckChatFeature
+import com.duckduckgo.duckchat.impl.pixel.DuckChatPixels
 import com.duckduckgo.duckchat.impl.store.DuckChatDataStore
 import com.duckduckgo.duckchat.impl.store.SelectedModel
 import com.duckduckgo.feature.toggles.api.FakeFeatureToggleFactory
@@ -41,6 +45,7 @@ import org.junit.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.atLeastOnce
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.stub
@@ -59,10 +64,12 @@ class RealDuckAiModelManagerTest {
     private val dataStore: DuckChatDataStore = mock()
     private val subscriptions: Subscriptions = mock()
     private val duckAiHostProvider: DuckAiHostProvider = mock()
+    private val cookiesManager: CookieManagerProvider = mock()
 
     private val entitlementFlow = MutableSharedFlow<Set<Entitlement>>()
     private val subscriptionStatusFlow = MutableStateFlow(SubscriptionStatus.UNKNOWN)
     private val duckChatFeature = FakeFeatureToggleFactory.create(DuckChatFeature::class.java)
+    private val duckChatPixels: DuckChatPixels = mock()
 
     private lateinit var testee: RealDuckAiModelManager
 
@@ -81,7 +88,9 @@ class RealDuckAiModelManagerTest {
             dataStore = dataStore,
             subscriptions = subscriptions,
             duckAiHostProvider = duckAiHostProvider,
-            duckChatFeature = { duckChatFeature },
+            duckChatFeature = lazy { duckChatFeature },
+            duckChatPixels = lazy { duckChatPixels },
+            cookiesManager = cookiesManager,
             dispatcherProvider = coroutineRule.testDispatcherProvider,
             appCoroutineScope = coroutineRule.testScope,
         )
@@ -144,10 +153,36 @@ class RealDuckAiModelManagerTest {
     }
 
     @Test
+    fun whenManagerCreatedWithoutConsumersThenModelsNotFetched() = runTest {
+        whenever(dataStore.getSelectedModel()).thenReturn(null)
+
+        testee = createManager()
+        entitlementFlow.emit(emptySet())
+
+        verify(modelsService, never()).getModels(any(), anyOrNull(), anyOrNull())
+    }
+
+    @Test
+    fun whenFetchModelsCalledRepeatedlyThenSubscriptionChangeRefetchesOnce() = runTest {
+        whenever(dataStore.getSelectedModel()).thenReturn(null)
+        whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(AIChatModelsResponse(emptyList()))
+
+        testee = createManager()
+        testee.fetchModels()
+        testee.fetchModels()
+        entitlementFlow.emit(emptySet())
+
+        entitlementFlow.emit(setOf(Entitlement(name = "plus", product = "Duck.ai")))
+
+        verify(modelsService, times(3)).getModels(any(), anyOrNull(), anyOrNull())
+    }
+
+    @Test
     fun whenFetchModelsThenModelsResolvedAndStateUpdated() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel("id1", accessTier = listOf("free"), entityHasAccess = true),
@@ -170,7 +205,7 @@ class RealDuckAiModelManagerTest {
     fun whenEmptyAccessTierThenFallsBackToEntityHasAccess() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(remoteModel("id", accessTier = emptyList(), entityHasAccess = true)),
             ),
@@ -187,7 +222,7 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.AUTO_RENEWABLE)
         whenever(subscriptions.getEntitlements()).thenReturn(flowOf(setOf(Entitlement(name = "plus", product = "Duck.ai"))))
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(remoteModel("id", accessTier = listOf("plus", "pro"), entityHasAccess = false)),
             ),
@@ -203,7 +238,7 @@ class RealDuckAiModelManagerTest {
     fun whenNonEmptyAccessTierAndTierDoesNotMatchThenNotAccessibleDespiteEntityHasAccess() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(remoteModel("id", accessTier = listOf("plus", "pro"), entityHasAccess = true)),
             ),
@@ -219,7 +254,7 @@ class RealDuckAiModelManagerTest {
     fun whenDisplayNameNullThenFallsBackToName() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(remoteModel("id", displayName = null, shortName = null)),
             ),
@@ -237,7 +272,7 @@ class RealDuckAiModelManagerTest {
     fun whenNoSelectionPersistedThenFirstAccessibleModelSelected() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel("id1", accessTier = listOf("plus"), entityHasAccess = false),
@@ -257,7 +292,7 @@ class RealDuckAiModelManagerTest {
     fun whenNoSelectionPersistedAndListReorderedThenDefaultFollowsNewFirstAccessible() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel("id1", accessTier = listOf("free"), entityHasAccess = true),
@@ -271,7 +306,7 @@ class RealDuckAiModelManagerTest {
 
         assertEquals("id1", testee.modelState.value.selectedModelId)
 
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel("id2", accessTier = listOf("free"), entityHasAccess = true),
@@ -290,7 +325,7 @@ class RealDuckAiModelManagerTest {
     fun whenUserPickedModelAndListReorderedThenPickPreserved() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(SelectedModel("id2", "model2"))
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel("id1", accessTier = listOf("free"), entityHasAccess = true),
@@ -311,7 +346,7 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedModel()).thenReturn(SelectedModel("id", "model"))
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.AUTO_RENEWABLE)
         whenever(subscriptions.getEntitlements()).thenReturn(flowOf(setOf(Entitlement(name = "plus", product = "Duck.ai"))))
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(remoteModel("id", accessTier = listOf("plus"), entityHasAccess = true)),
             ),
@@ -328,7 +363,7 @@ class RealDuckAiModelManagerTest {
     fun whenSelectedModelNoLongerAccessibleThenFallsBackToFirstAccessible() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(SelectedModel("id1", "model1"))
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel("id1", accessTier = listOf("plus"), entityHasAccess = false),
@@ -348,7 +383,7 @@ class RealDuckAiModelManagerTest {
     fun whenSelectedModelRemovedThenFallsBackToFirstAccessible() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(SelectedModel("removed", "removed"))
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(remoteModel("id", accessTier = listOf("free"), entityHasAccess = true)),
             ),
@@ -365,7 +400,7 @@ class RealDuckAiModelManagerTest {
     fun whenNoAccessibleModelsThenSelectedModelIdIsNull() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(remoteModel("id", accessTier = listOf("plus"), entityHasAccess = false)),
             ),
@@ -381,7 +416,7 @@ class RealDuckAiModelManagerTest {
     fun whenFetchModelsFailsThenStateUnchanged() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenThrow(RuntimeException("Network error"))
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenThrow(RuntimeException("Network error"))
 
         testee = createManager()
         testee.fetchModels()
@@ -425,7 +460,7 @@ class RealDuckAiModelManagerTest {
     fun whenSubscriptionInactiveThenTierIsFree() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(AIChatModelsResponse(emptyList()))
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(AIChatModelsResponse(emptyList()))
 
         testee = createManager()
         testee.fetchModels()
@@ -438,7 +473,7 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.AUTO_RENEWABLE)
         whenever(subscriptions.getEntitlements()).thenReturn(flowOf(setOf(Entitlement(name = "plus", product = "Duck.ai"))))
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(AIChatModelsResponse(emptyList()))
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(AIChatModelsResponse(emptyList()))
 
         testee = createManager()
         testee.fetchModels()
@@ -451,7 +486,7 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.AUTO_RENEWABLE)
         whenever(subscriptions.getEntitlements()).thenReturn(flowOf(setOf(Entitlement(name = "pro", product = "Duck.ai"))))
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(AIChatModelsResponse(emptyList()))
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(AIChatModelsResponse(emptyList()))
 
         testee = createManager()
         testee.fetchModels()
@@ -463,7 +498,7 @@ class RealDuckAiModelManagerTest {
     fun whenModelHasEmptyAccessTierAndEntityHasNoAccessThenModelIsFilteredOut() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel("visible", accessTier = listOf("free"), entityHasAccess = true),
@@ -484,7 +519,7 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
         whenever(subscriptions.isEligible()).thenReturn(false)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel("free", accessTier = listOf("free"), entityHasAccess = true),
@@ -505,7 +540,7 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
         whenever(subscriptions.isEligible()).thenReturn(true)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel("free", accessTier = listOf("free"), entityHasAccess = true),
@@ -529,7 +564,7 @@ class RealDuckAiModelManagerTest {
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.AUTO_RENEWABLE)
         whenever(subscriptions.getEntitlements()).thenReturn(flowOf(setOf(Entitlement(name = "plus", product = "Duck.ai"))))
         whenever(subscriptions.isEligible()).thenReturn(false)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel("free", accessTier = listOf("free", "plus", "pro"), entityHasAccess = true),
@@ -551,7 +586,7 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
         whenever(subscriptions.isEligible()).thenThrow(RuntimeException("Error"))
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel("free", accessTier = listOf("free"), entityHasAccess = true),
@@ -572,7 +607,7 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.AUTO_RENEWABLE)
         whenever(subscriptions.getEntitlements()).thenReturn(flowOf(setOf(Entitlement(name = "subscriber", product = "Network Protection"))))
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(AIChatModelsResponse(emptyList()))
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(AIChatModelsResponse(emptyList()))
 
         testee = createManager()
         testee.fetchModels()
@@ -585,7 +620,7 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.AUTO_RENEWABLE)
         whenever(subscriptions.getEntitlements()).thenReturn(flowOf(setOf(Entitlement(name = "premium", product = "Duck.ai"))))
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(AIChatModelsResponse(emptyList()))
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(AIChatModelsResponse(emptyList()))
 
         testee = createManager()
         testee.fetchModels()
@@ -598,7 +633,7 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.AUTO_RENEWABLE)
         whenever(subscriptions.getEntitlements()).thenReturn(flowOf(emptySet()))
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(AIChatModelsResponse(emptyList()))
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(AIChatModelsResponse(emptyList()))
 
         testee = createManager()
         testee.fetchModels()
@@ -618,7 +653,7 @@ class RealDuckAiModelManagerTest {
                 ),
             ),
         )
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(AIChatModelsResponse(emptyList()))
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(AIChatModelsResponse(emptyList()))
 
         testee = createManager()
         testee.fetchModels()
@@ -630,7 +665,7 @@ class RealDuckAiModelManagerTest {
     fun whenSubscriptionExpiredThenTierIsFree() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.EXPIRED)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(AIChatModelsResponse(emptyList()))
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(AIChatModelsResponse(emptyList()))
 
         testee = createManager()
         testee.fetchModels()
@@ -643,7 +678,7 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.GRACE_PERIOD)
         whenever(subscriptions.getEntitlements()).thenReturn(flowOf(setOf(Entitlement(name = "plus", product = "Duck.ai"))))
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(AIChatModelsResponse(emptyList()))
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(AIChatModelsResponse(emptyList()))
 
         testee = createManager()
         testee.fetchModels()
@@ -655,7 +690,7 @@ class RealDuckAiModelManagerTest {
     fun whenSubscriptionStatusThrowsThenTierDefaultsToFree() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenThrow(RuntimeException("Error"))
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(AIChatModelsResponse(emptyList()))
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(AIChatModelsResponse(emptyList()))
 
         testee = createManager()
         testee.fetchModels()
@@ -667,7 +702,7 @@ class RealDuckAiModelManagerTest {
     fun whenFetchModelsThenProviderResolvedFromRemoteFields() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel("gpt-5-mini", provider = "openai"),
@@ -698,14 +733,14 @@ class RealDuckAiModelManagerTest {
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
         duckChatFeature.updatedPickers().setRawStoredState(Toggle.State(enable = true))
         whenever(subscriptions.getAccessToken()).thenReturn("token123")
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(listOf(remoteModel("id", accessTier = listOf("free"), entityHasAccess = true))),
         )
 
         testee = createManager()
         testee.fetchModels()
 
-        verify(modelsService).getModels("https://duck.ai/duckchat/v1/models", "Bearer token123")
+        verify(modelsService).getModels("https://duck.ai/duckchat/v1/models", "Bearer token123", null)
     }
 
     @Test
@@ -714,14 +749,14 @@ class RealDuckAiModelManagerTest {
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
         duckChatFeature.updatedPickers().setRawStoredState(Toggle.State(enable = true))
         whenever(subscriptions.getAccessToken()).thenReturn(null)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(listOf(remoteModel("id", accessTier = listOf("free"), entityHasAccess = true))),
         )
 
         testee = createManager()
         testee.fetchModels()
 
-        verify(modelsService).getModels("https://duck.ai/duckchat/v1/models", null)
+        verify(modelsService).getModels("https://duck.ai/duckchat/v1/models", null, null)
     }
 
     @Test
@@ -730,14 +765,14 @@ class RealDuckAiModelManagerTest {
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
         duckChatFeature.updatedPickers().setRawStoredState(Toggle.State(enable = true))
         subscriptions.stub { onBlocking { getAccessToken() }.thenThrow(RuntimeException("boom")) }
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(listOf(remoteModel("id", accessTier = listOf("free"), entityHasAccess = true))),
         )
 
         testee = createManager()
         testee.fetchModels()
 
-        verify(modelsService).getModels("https://duck.ai/duckchat/v1/models", null)
+        verify(modelsService).getModels("https://duck.ai/duckchat/v1/models", null, null)
         assertEquals(1, testee.modelState.value.models.size)
     }
 
@@ -746,14 +781,14 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
         duckChatFeature.updatedPickers().setRawStoredState(Toggle.State(enable = false))
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(listOf(remoteModel("id", accessTier = listOf("free"), entityHasAccess = true))),
         )
 
         testee = createManager()
         testee.fetchModels()
 
-        verify(modelsService).getModels("https://duck.ai/duckchat/v1/models", null)
+        verify(modelsService).getModels("https://duck.ai/duckchat/v1/models", null, null)
         verify(subscriptions, never()).getAccessToken()
     }
 
@@ -761,23 +796,24 @@ class RealDuckAiModelManagerTest {
     fun whenSubscriptionStatusChangesThenModelsRefetched() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(listOf(remoteModel("id", accessTier = listOf("free"), entityHasAccess = true))),
         )
 
         testee = createManager()
+        testee.fetchModels()
         entitlementFlow.emit(emptySet())
 
         subscriptionStatusFlow.value = SubscriptionStatus.AUTO_RENEWABLE
 
-        verify(modelsService, times(2)).getModels(any(), anyOrNull())
+        verify(modelsService, times(2)).getModels(any(), anyOrNull(), anyOrNull())
     }
 
     @Test
     fun whenModelHasKnownLabelThenLabelParsed() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel("everyday", label = "EVERYDAY_USE"),
@@ -800,7 +836,7 @@ class RealDuckAiModelManagerTest {
     fun whenModelHasUnrecognisedLabelThenLabelIsUnknown() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(listOf(remoteModel("id", label = "BRAND_NEW_LABEL"))),
         )
 
@@ -815,7 +851,7 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
         duckChatFeature.updatedPickers().setRawStoredState(Toggle.State(enable = true))
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel("plain1"),
@@ -840,7 +876,7 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
         duckChatFeature.updatedPickers().setRawStoredState(Toggle.State(enable = false))
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(remoteModel("plain"), remoteModel("labelled", label = "EVERYDAY_USE")),
             ),
@@ -857,7 +893,7 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
         duckChatFeature.updatedPickers().setRawStoredState(Toggle.State(enable = true))
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel("first-in-response"),
@@ -874,17 +910,83 @@ class RealDuckAiModelManagerTest {
     }
 
     @Test
+    fun whenLabelIsUnrecognisedThenDebugPixelReportsIt() = runTest {
+        whenever(dataStore.getSelectedModel()).thenReturn(null)
+        whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
+            AIChatModelsResponse(listOf(remoteModel("id", label = "EXTRA_PRIVACY"))),
+        )
+
+        testee = createManager()
+        testee.fetchModels()
+
+        verify(duckChatPixels).fireUnknownModelLabel("EXTRA_PRIVACY")
+    }
+
+    @Test
+    fun whenSeveralLabelsAreUnrecognisedThenEachIsReportedOncePerResponse() = runTest {
+        whenever(dataStore.getSelectedModel()).thenReturn(null)
+        whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
+            AIChatModelsResponse(
+                listOf(
+                    remoteModel("a", label = "EXTRA_PRIVACY"),
+                    remoteModel("b", label = "EXTRA_PRIVACY"),
+                    remoteModel("c", label = "FASTEST_YET"),
+                ),
+            ),
+        )
+
+        testee = createManager()
+        testee.fetchModels()
+
+        verify(duckChatPixels).fireUnknownModelLabel("EXTRA_PRIVACY")
+        verify(duckChatPixels).fireUnknownModelLabel("FASTEST_YET")
+    }
+
+    @Test
+    fun whenLabelIsRecognisedThenNoDebugPixel() = runTest {
+        whenever(dataStore.getSelectedModel()).thenReturn(null)
+        whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
+            AIChatModelsResponse(listOf(remoteModel("id", label = "EVERYDAY_USE"))),
+        )
+
+        testee = createManager()
+        testee.fetchModels()
+
+        verify(duckChatPixels, never()).fireUnknownModelLabel(any())
+    }
+
+    @Test
+    fun whenUnrecognisedLabelHasUnexpectedShapeThenItIsSanitisedBeforeReporting() = runTest {
+        whenever(dataStore.getSelectedModel()).thenReturn(null)
+        whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
+            AIChatModelsResponse(listOf(remoteModel("id", label = "new label (beta)!"))),
+        )
+
+        testee = createManager()
+        testee.fetchModels()
+
+        verify(duckChatPixels).fireUnknownModelLabel("NEWLABELBETA")
+    }
+
+    @Test
     fun whenEntitlementsChangeThenModelsFetched() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(listOf(remoteModel("id", accessTier = listOf("free"), entityHasAccess = true))),
         )
 
         testee = createManager()
+        testee.fetchModels()
+        entitlementFlow.emit(emptySet())
 
         entitlementFlow.emit(setOf(Entitlement(name = "plus", product = "Duck.ai")))
 
+        verify(modelsService, times(2)).getModels(any(), anyOrNull(), anyOrNull())
         assertEquals(1, testee.modelState.value.models.size)
     }
 
@@ -892,7 +994,7 @@ class RealDuckAiModelManagerTest {
     fun whenModelHasSupportedFileTypesThenResolvedModel() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel("claude", supportedFileTypes = listOf("application/pdf")),
@@ -915,7 +1017,7 @@ class RealDuckAiModelManagerTest {
     fun whenAttachmentLimitsProvidedThenResolvedForFreeTier() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 models = listOf(remoteModel("id")),
                 attachmentLimits = mapOf(
@@ -947,7 +1049,7 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.AUTO_RENEWABLE)
         whenever(subscriptions.getEntitlements()).thenReturn(flowOf(setOf(Entitlement(name = "plus", product = "Duck.ai"))))
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 models = listOf(remoteModel("id")),
                 attachmentLimits = mapOf(
@@ -977,7 +1079,7 @@ class RealDuckAiModelManagerTest {
     fun whenNoAttachmentLimitsThenDefaultsUsed() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(models = listOf(remoteModel("id"))),
         )
 
@@ -996,7 +1098,7 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.AUTO_RENEWABLE)
         whenever(subscriptions.getEntitlements()).thenReturn(flowOf(setOf(Entitlement(name = "plus", product = "Duck.ai"))))
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 models = listOf(remoteModel("id")),
                 attachmentLimits = mapOf(
@@ -1020,7 +1122,7 @@ class RealDuckAiModelManagerTest {
     fun whenModelSupportsImageUploadThenResolvedModelHasImageUploadEnabledAndNativeFormats() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(remoteModel("id", supportsImageUpload = true)),
             ),
@@ -1038,7 +1140,7 @@ class RealDuckAiModelManagerTest {
     fun whenModelDoesNotSupportImageUploadThenResolvedModelHasImageUploadDisabledAndEmptyFormats() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(remoteModel("id", supportsImageUpload = false)),
             ),
@@ -1083,7 +1185,7 @@ class RealDuckAiModelManagerTest {
     fun whenRemoteHasUnknownReasoningEffortThenUnknownDropped() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel(
@@ -1107,7 +1209,7 @@ class RealDuckAiModelManagerTest {
     fun whenRemoteReasoningEffortAccessMissingThenDomainListIsEmpty() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(remoteModel("id", reasoningEffortAccess = null)),
             ),
@@ -1123,7 +1225,7 @@ class RealDuckAiModelManagerTest {
     fun whenRemoteReasoningEffortAccessHasUnknownIdThenUnknownDropped() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel(
@@ -1149,7 +1251,7 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.AUTO_RENEWABLE)
         whenever(subscriptions.getEntitlements()).thenReturn(flowOf(setOf(Entitlement(name = "plus", product = "Duck.ai"))))
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel(
@@ -1184,7 +1286,7 @@ class RealDuckAiModelManagerTest {
         // The "model takes precedence" rule lives at tap-handling time, not in the data layer.
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel(
@@ -1241,15 +1343,61 @@ class RealDuckAiModelManagerTest {
     }
 
     @Test
-    fun whenRestoreCachedSelectionThrowsThenEntitlementCollectorStillStarts() = runTest {
+    fun whenRestoreCachedSelectionThrowsThenModelsStillFetched() = runTest {
         whenever(dataStore.getSelectedModel()).thenThrow(RuntimeException("disk error"))
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(AIChatModelsResponse(emptyList()))
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(AIChatModelsResponse(emptyList()))
 
         testee = createManager()
-        entitlementFlow.emit(emptySet())
+        testee.fetchModels()
 
-        verify(modelsService).getModels(any(), anyOrNull())
+        verify(modelsService).getModels(any(), anyOrNull(), anyOrNull())
+    }
+
+    @Test
+    fun whenHostIsCustomThenCookiesSentWithRequest() = runTest {
+        val cookieManager = mock<CookieManager>()
+        whenever(duckAiHostProvider.getHost()).thenReturn("staging.duck.ai")
+        whenever(duckAiHostProvider.isCustomHost()).thenReturn(true)
+        whenever(cookiesManager.forMode(BrowserMode.REGULAR)).thenReturn(cookieManager)
+        whenever(cookieManager.getCookie("https://staging.duck.ai/duckchat/v1/models")).thenReturn("dcs=abc")
+        whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(AIChatModelsResponse(emptyList()))
+
+        testee = createManager()
+        testee.fetchModels()
+
+        verify(modelsService).getModels(eq("https://staging.duck.ai/duckchat/v1/models"), eq(null), eq("dcs=abc"))
+    }
+
+    @Test
+    fun whenHostIsCustomAndNoCookieManagerAvailableThenModelsRequestedWithoutCookies() = runTest {
+        whenever(duckAiHostProvider.getHost()).thenReturn("staging.duck.ai")
+        whenever(duckAiHostProvider.isCustomHost()).thenReturn(true)
+        whenever(cookiesManager.forMode(BrowserMode.REGULAR)).thenReturn(null)
+        whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(AIChatModelsResponse(emptyList()))
+
+        testee = createManager()
+        testee.fetchModels()
+
+        verify(modelsService).getModels(eq("https://staging.duck.ai/duckchat/v1/models"), eq(null), eq(null))
+    }
+
+    @Test
+    fun whenHostIsNotCustomThenCookiesNotSentWithRequest() = runTest {
+        val cookieManager = mock<CookieManager>()
+        whenever(duckAiHostProvider.isCustomHost()).thenReturn(false)
+        whenever(cookiesManager.forMode(BrowserMode.REGULAR)).thenReturn(cookieManager)
+        whenever(cookieManager.getCookie(any())).thenReturn("dcs=abc")
+        whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(AIChatModelsResponse(emptyList()))
+
+        testee = createManager()
+        testee.fetchModels()
+
+        verify(modelsService).getModels(eq("https://duck.ai/duckchat/v1/models"), eq(null), eq(null))
+        verify(cookieManager, never()).getCookie(any())
     }
 
     @Test
@@ -1268,7 +1416,7 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedModel()).thenReturn(SelectedModel("m", "M"))
         whenever(dataStore.getSelectedReasoningMode()).thenReturn(ReasoningMode.REASONING.rawValue)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel(
@@ -1295,7 +1443,7 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedModel()).thenReturn(SelectedModel("m", "M"))
         whenever(dataStore.getSelectedReasoningMode()).thenReturn(ReasoningMode.EXTENDED_REASONING.rawValue)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel(
@@ -1322,7 +1470,7 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedModel()).thenReturn(SelectedModel("m", "M"))
         whenever(dataStore.getSelectedReasoningMode()).thenReturn(ReasoningMode.REASONING.rawValue)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel(
@@ -1396,7 +1544,7 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedModel()).thenReturn(SelectedModel("m", "M"))
         whenever(dataStore.getSelectedReasoningMode()).thenReturn(ReasoningMode.REASONING.rawValue)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel(
@@ -1421,7 +1569,7 @@ class RealDuckAiModelManagerTest {
     fun whenSelectReasoningModeAndUnsupportedThenIgnored() = runTest {
         whenever(dataStore.getSelectedModel()).thenReturn(SelectedModel("m", "M"))
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel(
@@ -1472,7 +1620,7 @@ class RealDuckAiModelManagerTest {
         // fetchModels rebuilds modelState — must not silently drop in-session chat-scoped picks.
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(remoteModel("id", accessTier = listOf("free"), entityHasAccess = true)),
             ),
@@ -1492,7 +1640,7 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedModel()).thenReturn(SelectedModel("m", "M"))
         whenever(dataStore.getSelectedReasoningMode()).thenReturn(ReasoningMode.FAST.rawValue)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel(
@@ -1523,7 +1671,7 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedReasoningMode()).thenReturn(ReasoningMode.REASONING.rawValue)
         whenever(dataStore.getSelectedModel()).thenReturn(SelectedModel("m", "M"))
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel(
@@ -1548,7 +1696,7 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedReasoningMode()).thenReturn(null)
         whenever(dataStore.getSelectedModel()).thenReturn(SelectedModel("m", "M"))
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel(
@@ -1571,7 +1719,7 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(dataStore.getSelectedProvider()).thenReturn(ModelProvider.ANTHROPIC.name)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel("gpt", provider = "openai"),
@@ -1591,7 +1739,7 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedModel()).thenReturn(SelectedModel("gpt", "gpt"))
         whenever(dataStore.getSelectedProvider()).thenReturn(ModelProvider.ANTHROPIC.name)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel("gpt", provider = "openai"),
@@ -1611,7 +1759,7 @@ class RealDuckAiModelManagerTest {
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(dataStore.getSelectedProvider()).thenReturn(ModelProvider.MISTRAL.name)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(listOf(remoteModel("gpt", provider = "openai"))),
         )
 
@@ -1627,7 +1775,7 @@ class RealDuckAiModelManagerTest {
         givenProviderStore()
         whenever(dataStore.getSelectedModel()).thenReturn(null)
         whenever(subscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.INACTIVE)
-        whenever(modelsService.getModels(any(), anyOrNull())).thenReturn(
+        whenever(modelsService.getModels(any(), anyOrNull(), anyOrNull())).thenReturn(
             AIChatModelsResponse(
                 listOf(
                     remoteModel("gpt", provider = "openai"),

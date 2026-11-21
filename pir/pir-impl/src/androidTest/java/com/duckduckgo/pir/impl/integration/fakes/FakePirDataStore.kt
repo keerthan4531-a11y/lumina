@@ -32,16 +32,29 @@ class FakePirDataStore : PirDataStore {
     override var interactionMauLastSentMs: Long = 0L
     override var weeklyStatLastSentMs: Long = 0L
     override var hasBrokerConfigBeenManuallyUpdated: Boolean = false
+    override var brokerJsonsProcessedRevision: Int = 0
     override var latestBackgroundScanRunInMs: Long = 0L
     override var featureReceivedMs: Long = 0L
     override var hasInitialScanEverStarted: Boolean = false
     override var initialScanCompletionFlowId: Long = 0L
     override var initialScanCompletionForegroundRunCount: Int = 0
     override var initialScanCompletionScheduledRunCount: Int = 0
+    private var isScanCompleteNotificationPending = false
+
+    override fun markScanCompleteNotificationPending() {
+        isScanCompleteNotificationPending = true
+    }
+
+    override fun takePendingScanCompleteNotification(): Boolean {
+        val wasPending = isScanCompleteNotificationPending
+        isScanCompleteNotificationPending = false
+        return wasPending
+    }
 
     override fun reset() {
         mainConfigEtag = null
         hasBrokerConfigBeenManuallyUpdated = false
+        brokerJsonsProcessedRevision = 0
         featureReceivedMs = 0L
         resetUserData()
     }
@@ -60,5 +73,6 @@ class FakePirDataStore : PirDataStore {
         initialScanCompletionFlowId = 0L
         initialScanCompletionForegroundRunCount = 0
         initialScanCompletionScheduledRunCount = 0
+        isScanCompleteNotificationPending = false
     }
 }

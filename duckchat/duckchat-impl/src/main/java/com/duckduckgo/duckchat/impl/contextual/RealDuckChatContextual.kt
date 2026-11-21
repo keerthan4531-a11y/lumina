@@ -31,13 +31,16 @@ import com.duckduckgo.common.ui.view.gone
 import com.duckduckgo.di.scopes.AppScope
 import com.duckduckgo.duckchat.api.DuckChatContextual
 import com.duckduckgo.duckchat.api.DuckChatEntryPoint
-import com.duckduckgo.duckchat.api.DuckChatHistoryNoParams
+import com.duckduckgo.duckchat.api.DuckChatHistoryParams
+import com.duckduckgo.duckchat.api.DuckChatHistorySource
 import com.duckduckgo.duckchat.impl.DuckChatInternal
 import com.duckduckgo.duckchat.impl.R
+import com.duckduckgo.duckchat.impl.pixel.DuckChatPixelPageType
 import com.duckduckgo.duckchat.impl.pixel.DuckChatPixels
 import com.duckduckgo.duckchat.impl.store.DuckChatContextualDataStore
+import com.duckduckgo.duckchat.impl.ui.nativeinput.textselection.TextSelectionRepository
 import com.duckduckgo.navigation.api.GlobalActivityStarter
-import com.squareup.anvil.annotations.ContributesBinding
+import dev.zacsweers.metro.ContributesBinding
 import javax.inject.Inject
 
 @ContributesBinding(AppScope::class)
@@ -51,16 +54,33 @@ class RealDuckChatContextual @Inject constructor(
     private val duckDuckGoUrlDetector: DuckDuckGoUrlDetector,
     private val contextualEntryPromptStore: ContextualEntryPromptStore,
     private val globalActivityStarter: GlobalActivityStarter,
+    private val textSelectionRepository: TextSelectionRepository,
 ) : DuckChatContextual {
 
     override suspend fun launch(
         sourceTabId: String,
         sourceUrl: String?,
         anchor: View?,
+        textSelection: String?,
         showChatSurface: () -> Unit,
     ) {
-        if (anchor == null || !duckChatInternal.isContextualSheetRedesignEnabled()) {
+        // Every caller already gates on contextual mode, so this is a backstop. Falling back to
+        // showChatSurface() would open the contextual sheet — the very thing the mode disables.
+        if (!duckChatInternal.isDuckChatContextualModeEnabled()) return
+        if (anchor == null) {
             showChatSurface()
+            return
+        }
+        textSelection?.let { textSelectionRepository.add(sourceTabId, it, sourceUrl.orEmpty()) }
+        val pageType = pageType(sourceUrl)
+        if (hasChatInProgress(sourceTabId)) {
+            // The sheet would reopen the existing chat for this tab, so skip the entry menu and open it directly.
+            if (textSelection == null) duckChatPixels.reportContextualAddressBarMenuSkipped(pageType)
+            showChatSurface()
+            return
+        }
+        if (textSelectionRepository.selections(sourceTabId).value.isNotEmpty()) {
+            showEntryDialog(anchor, sourceTabId, showChatSurface)
             return
         }
         if (sourceUrl == null && !duckChatInternal.isContextualMenuAllChatsEnabled()) {
@@ -69,16 +89,17 @@ class RealDuckChatContextual @Inject constructor(
             showChatSurface()
             return
         }
-        if (hasChatInProgress(sourceTabId)) {
-            // The sheet would reopen the existing chat for this tab, so skip the entry menu and open it directly.
-            showChatSurface()
-        } else {
-            val serpQuery = sourceUrl
-                ?.takeIf { duckDuckGoUrlDetector.isDuckDuckGoQueryUrl(it) }
-                ?.let { duckDuckGoUrlDetector.extractQuery(it) }
-                ?.takeIf { it.isNotBlank() }
-            showMenu(sourceTabId, anchor, sourceUrl, serpQuery, showChatSurface)
-        }
+        val serpQuery = sourceUrl
+            ?.takeIf { duckDuckGoUrlDetector.isDuckDuckGoQueryUrl(it) }
+            ?.let { duckDuckGoUrlDetector.extractQuery(it) }
+            ?.takeIf { it.isNotBlank() }
+        showMenu(sourceTabId, anchor, sourceUrl, serpQuery, pageType, showChatSurface)
+    }
+
+    private fun pageType(sourceUrl: String?): DuckChatPixelPageType = when {
+        sourceUrl.isNullOrBlank() -> DuckChatPixelPageType.NTP
+        duckDuckGoUrlDetector.isDuckDuckGoQueryUrl(sourceUrl) -> DuckChatPixelPageType.SERP
+        else -> DuckChatPixelPageType.WEBSITE
     }
 
     private suspend fun hasChatInProgress(tabId: String): Boolean {
@@ -94,17 +115,9 @@ class RealDuckChatContextual @Inject constructor(
     }
 
     override fun createChatSurface(tabId: String): Fragment {
-        return if (duckChatInternal.isContextualSheetRedesignEnabled()) {
-            DuckChatContextualWebViewFragment().apply {
-                arguments = Bundle().apply {
-                    putString(DuckChatContextualWebViewFragment.KEY_DUCK_AI_CONTEXTUAL_TAB_ID, tabId)
-                }
-            }
-        } else {
-            DuckChatContextualFragment().apply {
-                arguments = Bundle().apply {
-                    putString(DuckChatContextualFragment.KEY_DUCK_AI_CONTEXTUAL_TAB_ID, tabId)
-                }
+        return DuckChatContextualWebViewFragment().apply {
+            arguments = Bundle().apply {
+                putString(DuckChatContextualWebViewFragment.KEY_DUCK_AI_CONTEXTUAL_TAB_ID, tabId)
             }
         }
     }
@@ -114,13 +127,14 @@ class RealDuckChatContextual @Inject constructor(
         anchor: View,
         sourceUrl: String?,
         serpQuery: String?,
+        pageType: DuckChatPixelPageType,
         onAskAboutPage: () -> Unit,
     ) {
         val activity = anchor.activity() ?: return
         val popup = PopupMenu(LayoutInflater.from(activity), R.layout.popup_contextual_chat_menu)
         val content = popup.contentView
         popup.onMenuItemClicked(content.findViewById(R.id.contextualChatMenuNewChat)) {
-            duckChatPixels.reportContextualAddressBarMenuNewChatSelected()
+            duckChatPixels.reportContextualAddressBarMenuNewChatSelected(pageType)
             openNewChatTab(activity, sourceTabId, sourceUrl)
         }
         val askItem = content.findViewById<PopupMenuItemView>(R.id.contextualChatMenuAskAboutPage)
@@ -136,20 +150,21 @@ class RealDuckChatContextual @Inject constructor(
         } else {
             popup.onMenuItemClicked(askItem) {
                 duckChatPixels.reportContextualAddressBarMenuAskAboutPageSelected()
+                textSelectionRepository.consume(sourceTabId)
                 showEntryDialog(anchor, sourceTabId, onAskAboutPage)
             }
         }
         if (duckChatInternal.isContextualMenuAllChatsEnabled()) {
             popup.onMenuItemClicked(content.findViewById(R.id.contextualChatMenuAllChats)) {
-                duckChatPixels.reportContextualAddressBarMenuAllChatsSelected()
-                globalActivityStarter.start(activity, DuckChatHistoryNoParams)
+                duckChatPixels.reportContextualAddressBarMenuAllChatsSelected(pageType)
+                globalActivityStarter.start(activity, DuckChatHistoryParams(DuckChatHistorySource.ADDRESS_BAR))
             }
         } else {
             content.findViewById<View>(R.id.contextualChatMenuAllChats).gone()
             content.findViewById<View>(R.id.contextualChatMenuAllChatsDivider).gone()
         }
         popup.showAnchoredView(activity, anchor.rootView, anchor)
-        duckChatPixels.reportContextualAddressBarMenuShown()
+        duckChatPixels.reportContextualAddressBarMenuShown(pageType)
     }
 
     private fun showEntryDialog(

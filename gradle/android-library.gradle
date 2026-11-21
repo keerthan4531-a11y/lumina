@@ -26,7 +26,6 @@ android {
         versionName "1.0"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
-        consumerProguardFiles "consumer-rules.pro"
         vectorDrawables.useSupportLibrary = true
     }
 
@@ -44,6 +43,7 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+        coreLibraryDesugaringEnabled = true
     }
     kotlin {
         jvmToolchain(21)
@@ -54,7 +54,9 @@ android {
 }
 dependencies {
     lintChecks project(':lint-rules')
+    coreLibraryDesugaring Android.tools.desugarJdkLibs
     testImplementation 'org.junit.vintage:junit-vintage-engine:_'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:_'
 }
 
 tasks.register('checks') {

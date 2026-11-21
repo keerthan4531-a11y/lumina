@@ -16,8 +16,7 @@
 
 plugins {
     id 'com.android.library'
-    id 'kotlin-android'
-    id 'com.squareup.anvil'
+    id 'dev.zacsweers.metro'
     id 'com.google.devtools.ksp'
 }
 
@@ -25,9 +24,6 @@ apply from: "$rootProject.projectDir/gradle/android-library.gradle"
 
 android {
     namespace "com.duckduckgo.promptscoordinator.impl"
-    anvil {
-        generateDaggerFactories = true
-    }
     lint {
         baseline file("lint-baseline.xml")
     }
@@ -36,9 +32,6 @@ android {
             includeAndroidResources = true
         }
     }
-    compileOptions {
-        coreLibraryDesugaringEnabled = true
-    }
 }
 
 dependencies {
@@ -46,14 +39,14 @@ dependencies {
 
     implementation project(':common-utils')
     implementation project(':feature-toggles-api')
+    implementation project(':statistics-api')
+    implementation project(':browser-api')
+    implementation project(':custom-tabs-api')
 
-    ksp project(':anvil-ksp')
-    implementation project(':anvil-annotations')
+    ksp project(':codegen-ksp')
+    implementation project(':codegen-annotations')
     implementation project(':di')
     api AndroidX.dataStore.preferences
-
-    // Dagger
-    implementation Google.dagger
 
     implementation AndroidX.lifecycle.common
     implementation AndroidX.lifecycle.process
@@ -70,6 +63,4 @@ dependencies {
     }
     testImplementation project(path: ':common-test')
     testImplementation project(path: ':feature-toggles-test')
-
-    coreLibraryDesugaring Android.tools.desugarJdkLibs
 }

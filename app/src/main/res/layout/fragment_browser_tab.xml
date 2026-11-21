@@ -92,13 +92,8 @@
             android:elevation="@dimen/keyline_4">
 
             <include
-                android:id="@+id/includeOnboardingInContextDaxDialog"
-                layout="@layout/include_onboarding_in_context_dax_dialog"
-                android:visibility="gone" />
-
-            <include
                 android:id="@+id/includeOnboardingInContextDaxDialogBrandDesign"
-                layout="@layout/include_onboarding_in_context_dax_dialog_brand_design_update"
+                layout="@layout/include_onboarding_in_context_dax_dialog"
                 android:visibility="gone" />
 
             <include
@@ -106,6 +101,15 @@
                 layout="@layout/prompt_broken_site"
                 android:visibility="gone" />
         </FrameLayout>
+
+        <com.duckduckgo.app.browser.duckchat.SwipeUpNewChatIndicator
+            android:id="@+id/swipeUpNewChatIndicator"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_alignTop="@+id/swipeRefreshContainer"
+            android:layout_alignBottom="@+id/swipeRefreshContainer"
+            android:background="?attr/daxColorDuckAiBackground"
+            android:visibility="gone" />
 
         <com.duckduckgo.app.browser.ui.ScrollAwareRefreshLayout
             android:id="@+id/swipeRefreshContainer"

@@ -18,10 +18,13 @@ package com.duckduckgo.app.dev.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.duckduckgo.anvil.annotations.ContributesViewModel
 import com.duckduckgo.app.dev.settings.db.DevSettingsDataStore
 import com.duckduckgo.app.dev.settings.db.UAOverride
 import com.duckduckgo.app.survey.api.SurveyEndpointDataStore
+import com.duckduckgo.app.trackerdetection.api.TrackerDataDownloader
+import com.duckduckgo.app.trackerdetection.db.TdsMetadataDao
+import com.duckduckgo.codegen.annotations.ContributesViewModel
+import com.duckduckgo.common.utils.DispatcherProvider
 import com.duckduckgo.di.scopes.ActivityScope
 import com.duckduckgo.traces.api.StartupTraces
 import com.duckduckgo.user.agent.api.UserAgentProvider
@@ -32,6 +35,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import logcat.LogPriority.VERBOSE
 import logcat.logcat
 import javax.inject.Inject
@@ -42,6 +46,9 @@ class DevSettingsViewModel @Inject constructor(
     private val startupTraces: StartupTraces,
     private val userAgentProvider: UserAgentProvider,
     private val surveyEndpointDataStore: SurveyEndpointDataStore,
+    private val trackerDataDownloader: TrackerDataDownloader,
+    private val tdsMetadataDao: TdsMetadataDao,
+    private val dispatchers: DispatcherProvider,
 ) : ViewModel() {
 
     data class ViewState(
@@ -52,12 +59,12 @@ class DevSettingsViewModel @Inject constructor(
     )
 
     sealed class Command {
-        data object SendTdsIntent : Command()
         data object OpenUASelector : Command()
         data object ChangePrivacyConfigUrl : Command()
         data object CustomTabs : Command()
         data object Notifications : Command()
         data object Tabs : Command()
+        data object NewTabTransitions : Command()
         data class Toast(val message: String) : Command()
     }
 
@@ -130,11 +137,33 @@ class DevSettingsViewModel @Inject constructor(
         }
     }
 
+    fun onResetTdsClicked() {
+        viewModelScope.launch {
+            command.send(Command.Toast("Downloading TDS…"))
+            val result = withContext(dispatchers.io()) {
+                runCatching {
+                    // downloadTds() only persists when the eTag changes, so clear it to force a redownload
+                    tdsMetadataDao.deleteAll()
+                    trackerDataDownloader.downloadTds().blockingAwait()
+                }
+            }
+            val message = result.fold(
+                onSuccess = { "TDS redownloaded" },
+                onFailure = { "TDS download failed: ${it.localizedMessage}" },
+            )
+            command.send(Command.Toast(message))
+        }
+    }
+
     fun notificationsClicked() {
         viewModelScope.launch { command.send(Command.Notifications) }
     }
 
     fun tabsClicked() {
         viewModelScope.launch { command.send(Command.Tabs) }
+    }
+
+    fun newTabTransitionsClicked() {
+        viewModelScope.launch { command.send(Command.NewTabTransitions) }
     }
 }

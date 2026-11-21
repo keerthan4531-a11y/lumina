@@ -16,7 +16,6 @@
 
 plugins {
     id 'com.android.library'
-    id 'kotlin-android'
     id 'com.google.devtools.ksp'
     id 'androidx.room'
 }
@@ -30,14 +29,17 @@ android {
     }
     sourceSets {
         androidTest.assets.srcDirs += files("$projectDir/schemas")
+        test.assets.srcDirs += files("$projectDir/schemas")
+    }
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+        }
     }
     room {
         schemaDirectory("$projectDir/schemas")
     }
     namespace 'com.duckduckgo.site.permissions.store'
-    compileOptions {
-        coreLibraryDesugaringEnabled = true
-    }
 }
 
 dependencies {
@@ -45,10 +47,11 @@ dependencies {
     implementation project(path: ':feature-toggles-api')
     implementation AndroidX.room.runtime
     ksp AndroidX.room.compiler
-    implementation Google.dagger
+    compileOnly "javax.inject:javax.inject:_"
 
     testImplementation project(path: ':common-test')
     testImplementation Testing.junit4
-
-    coreLibraryDesugaring Android.tools.desugarJdkLibs
+    testImplementation Testing.robolectric
+    testImplementation AndroidX.test.ext.junit
+    testImplementation AndroidX.room.testing
 }

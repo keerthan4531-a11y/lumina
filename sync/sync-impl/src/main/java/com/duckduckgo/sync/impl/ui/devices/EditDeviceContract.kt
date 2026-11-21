@@ -27,7 +27,10 @@ class EditDeviceContract : ActivityResultContract<EditDeviceContract.Input, Edit
         context: Context,
         input: Input,
     ): Intent {
-        return EditDeviceActivity.intent(context, ParcelableDevice.fromConnectedDevice(input.device))
+        return EditDeviceActivity.intent(
+            context = context,
+            device = ParcelableDevice.fromConnectedDevice(input.device),
+        )
     }
 
     override fun parseResult(

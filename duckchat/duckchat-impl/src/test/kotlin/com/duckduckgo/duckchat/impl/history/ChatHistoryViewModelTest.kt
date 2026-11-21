@@ -42,11 +42,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
@@ -67,7 +67,9 @@ class ChatHistoryViewModelTest {
         whenever(it.showClearDuckAIChatHistory).thenReturn(showClearDuckAIChatHistoryFlow)
     }
     private val duckAiModelManager = FakeDuckAiModelManager()
-    private val tabRepository: TabRepository = mock()
+    private val tabRepository: TabRepository = mock {
+        onBlocking { it.getTabs() } doReturn emptyList()
+    }
     private val pixel: Pixel = mock()
 
     // Build the ViewModel lazily so it's created inside the test, not as a field. The rule that
@@ -446,38 +448,6 @@ class ChatHistoryViewModelTest {
         }
 
     @Test
-    fun `onChatsProtectionClicked while on a duck ai chat tab reuses that tab`() =
-        coroutineRule.testScope.runTest {
-            whenever(tabRepository.getSelectedTab()).thenReturn(TabEntity(tabId = "chat-tab", url = "https://duck.ai/chat"))
-
-            viewModel.navigationEvents.test {
-                viewModel.onChatsProtectionClicked()
-
-                val event = awaitItem() as ChatHistoryViewModel.NavigationEvent.OpenChatProtection
-                assertEquals("https://duck.ai/chat?chatProtection=open", event.url)
-                assertEquals("chat-tab", event.sourceTabId)
-                assertFalse(event.inNewTab)
-                cancelAndIgnoreRemainingEvents()
-            }
-        }
-
-    @Test
-    fun `onChatsProtectionClicked from any other tab opens chat protection in a new tab`() =
-        coroutineRule.testScope.runTest {
-            whenever(tabRepository.getSelectedTab()).thenReturn(TabEntity(tabId = "web-tab", url = "https://example.com"))
-
-            viewModel.navigationEvents.test {
-                viewModel.onChatsProtectionClicked()
-
-                val event = awaitItem() as ChatHistoryViewModel.NavigationEvent.OpenChatProtection
-                assertEquals("https://duck.ai/chat?chatProtection=open", event.url)
-                assertEquals("web-tab", event.sourceTabId)
-                assertTrue(event.inNewTab)
-                cancelAndIgnoreRemainingEvents()
-            }
-        }
-
-    @Test
     fun `onChatRowLongClicked in default mode enters select mode with the row pre-selected`() = runTest {
         source.value = listOf(item("a"), item("b"))
 
@@ -514,17 +484,17 @@ class ChatHistoryViewModelTest {
 
     @Test
     fun `onChatRowClicked in select mode toggles selection instead of opening DuckAi`() = runTest {
-        source.value = listOf(item("a"))
+        source.value = listOf(item("a"), item("b"))
         viewModel.uiState.test {
             awaitInitialLoaded()
-            viewModel.onEnterSelectMode()
-            awaitItem()
+            viewModel.onChatRowLongClicked("b")
+            awaitItem() // Selecting({b})
 
             viewModel.onChatRowClicked("a")
 
             val loaded = awaitItem() as Loaded
             val mode = loaded.mode as ChatHistoryUiState.Mode.Selecting
-            assertEquals(setOf("a"), mode.selectedChatIds)
+            assertEquals(setOf("a", "b"), mode.selectedChatIds)
             verifyNoInteractions(tabRepository)
         }
     }
@@ -541,6 +511,75 @@ class ChatHistoryViewModelTest {
         viewModel.onNewChatRequested()
 
         assertEquals(1, duckChat.openDuckChatCalls)
+    }
+
+    @Test
+    fun `onNewChatRequested with an empty chat tab opens that tab instead of a new chat`() = coroutineRule.testScope.runTest {
+        whenever(tabRepository.getTabs()).thenReturn(listOf(TabEntity(tabId = "empty", url = "https://duck.ai/")))
+
+        viewModel.navigationEvents.test {
+            viewModel.onNewChatRequested()
+
+            assertEquals(ChatHistoryViewModel.NavigationEvent.OpenExistingTab("empty"), awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertEquals(0, duckChat.openDuckChatCalls)
+    }
+
+    @Test
+    fun `onNewChatRequested prefers the selected tab when several empty chats exist`() = coroutineRule.testScope.runTest {
+        val selected = TabEntity(tabId = "selected", url = "https://duck.ai/?chatID=")
+        whenever(tabRepository.getTabs()).thenReturn(listOf(TabEntity(tabId = "other", url = "https://duck.ai/"), selected))
+        whenever(tabRepository.getSelectedTab()).thenReturn(selected)
+
+        viewModel.navigationEvents.test {
+            viewModel.onNewChatRequested()
+
+            assertEquals(ChatHistoryViewModel.NavigationEvent.OpenExistingTab("selected"), awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `onNewChatRequested with only existing conversations and web tabs opens a new chat`() = runTest {
+        whenever(tabRepository.getTabs()).thenReturn(
+            listOf(TabEntity(tabId = "web", url = "https://example.com"), TabEntity(tabId = "chat", url = "https://duck.ai/?chatID=abc")),
+        )
+
+        viewModel.onNewChatRequested()
+
+        assertEquals(1, duckChat.openDuckChatCalls)
+    }
+
+    @Test
+    fun `onNewChatRequested with only a shared conversation opens a new chat`() = runTest {
+        whenever(tabRepository.getTabs()).thenReturn(listOf(TabEntity(tabId = "shared", url = "https://duck.ai/share/abc")))
+
+        viewModel.onNewChatRequested()
+
+        assertEquals(1, duckChat.openDuckChatCalls)
+    }
+
+    @Test
+    fun `onNewChatRequested in fire mode opens a new chat even when a regular empty chat exists`() = runTest {
+        whenever(tabRepository.getTabs()).thenReturn(listOf(TabEntity(tabId = "empty", url = "https://duck.ai/")))
+
+        createViewModel(BrowserMode.FIRE).onNewChatRequested()
+
+        assertEquals(1, duckChat.openDuckChatCalls)
+    }
+
+    @Test
+    fun `onOpenDuckAiClicked with an empty chat tab opens that tab instead of a new chat`() = coroutineRule.testScope.runTest {
+        whenever(tabRepository.getTabs()).thenReturn(listOf(TabEntity(tabId = "empty", url = "https://duck.ai/")))
+
+        viewModel.navigationEvents.test {
+            viewModel.onOpenDuckAiClicked()
+
+            assertEquals(ChatHistoryViewModel.NavigationEvent.OpenExistingTab("empty"), awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertEquals(0, duckChat.openDuckChatCalls)
     }
 
     @Test
@@ -561,9 +600,7 @@ class ChatHistoryViewModelTest {
         source.value = listOf(item("a"), item("b"), item("c"))
         viewModel.uiState.test {
             awaitInitialLoaded()
-            viewModel.onEnterSelectMode()
-            awaitItem()
-            viewModel.onSelectionToggled("a")
+            viewModel.onChatRowLongClicked("a")
             awaitItem()
             viewModel.onSelectionToggled("b")
             awaitItem()
@@ -579,32 +616,15 @@ class ChatHistoryViewModelTest {
     // --- Select-mode ---
 
     @Test
-    fun `onEnterSelectMode transitions to Selecting with empty selection`() = runTest {
-        source.value = listOf(item("a"), item("b"))
-
-        viewModel.uiState.test {
-            awaitInitialLoaded()
-
-            viewModel.onEnterSelectMode()
-
-            val loaded = awaitItem() as Loaded
-            val mode = loaded.mode as ChatHistoryUiState.Mode.Selecting
-            assertEquals(emptySet<String>(), mode.selectedChatIds)
-        }
-    }
-
-    @Test
     fun `onSelectionToggled deselecting the last selected row exits to Default`() = runTest {
         source.value = listOf(item("a"), item("b"))
 
         viewModel.uiState.test {
             awaitInitialLoaded()
-            viewModel.onEnterSelectMode()
-            awaitItem() // Selecting({})
 
-            viewModel.onSelectionToggled("a")
-            val afterAdd = awaitItem() as Loaded
-            assertEquals(setOf("a"), (afterAdd.mode as ChatHistoryUiState.Mode.Selecting).selectedChatIds)
+            viewModel.onChatRowLongClicked("a")
+            val entered = awaitItem() as Loaded
+            assertEquals(setOf("a"), (entered.mode as ChatHistoryUiState.Mode.Selecting).selectedChatIds)
 
             viewModel.onSelectionToggled("a")
             val afterRemove = awaitItem() as Loaded
@@ -618,8 +638,8 @@ class ChatHistoryViewModelTest {
 
         viewModel.uiState.test {
             awaitInitialLoaded()
-            viewModel.onEnterSelectMode()
-            awaitItem() // Selecting({})
+            viewModel.onChatRowLongClicked("a")
+            awaitItem() // Selecting({a})
 
             viewModel.onSelectAllToggled()
 
@@ -635,8 +655,8 @@ class ChatHistoryViewModelTest {
 
         viewModel.uiState.test {
             awaitInitialLoaded()
-            viewModel.onEnterSelectMode()
-            awaitItem() // Selecting({})
+            viewModel.onChatRowLongClicked("a")
+            awaitItem() // Selecting({a})
             viewModel.onSelectAllToggled()
             awaitItem() // Selecting({a, b})
 
@@ -653,9 +673,7 @@ class ChatHistoryViewModelTest {
 
         viewModel.uiState.test {
             awaitInitialLoaded()
-            viewModel.onEnterSelectMode()
-            awaitItem() // Selecting({})
-            viewModel.onSelectionToggled("a")
+            viewModel.onChatRowLongClicked("a")
             awaitItem() // Selecting({a})
             viewModel.onSelectionToggled("b")
             awaitItem() // Selecting({a, b})
@@ -674,8 +692,8 @@ class ChatHistoryViewModelTest {
 
         viewModel.uiState.test {
             awaitInitialLoaded()
-            viewModel.onEnterSelectMode()
-            awaitItem() // Selecting({})
+            viewModel.onChatRowLongClicked("a")
+            awaitItem() // Selecting({a})
             viewModel.onSelectAllToggled()
             awaitItem() // Selecting({a, b, c})
 
@@ -695,9 +713,7 @@ class ChatHistoryViewModelTest {
 
         viewModel.uiState.test {
             awaitInitialLoaded()
-            viewModel.onEnterSelectMode()
-            awaitItem()
-            viewModel.onSelectionToggled("a")
+            viewModel.onChatRowLongClicked("a")
             awaitItem()
 
             viewModel.onSelectModeCancelled()
@@ -709,13 +725,11 @@ class ChatHistoryViewModelTest {
     }
 
     @Test
-    fun `onDeleteSelectedRequested with empty selection is a no-op`() = runTest {
+    fun `onDeleteSelectedRequested outside select mode is a no-op`() = runTest {
         source.value = listOf(item("a"))
 
         viewModel.uiState.test {
             awaitInitialLoaded()
-            viewModel.onEnterSelectMode()
-            awaitItem() // Selecting({})
 
             viewModel.onDeleteSelectedRequested()
 
@@ -730,9 +744,7 @@ class ChatHistoryViewModelTest {
 
         viewModel.uiState.test {
             awaitInitialLoaded()
-            viewModel.onEnterSelectMode()
-            awaitItem()
-            viewModel.onSelectionToggled("a")
+            viewModel.onChatRowLongClicked("a")
             awaitItem()
 
             viewModel.onDeleteSelectedRequested()
@@ -753,9 +765,7 @@ class ChatHistoryViewModelTest {
 
         viewModel.uiState.test {
             awaitInitialLoaded()
-            viewModel.onEnterSelectMode()
-            awaitItem()
-            viewModel.onSelectionToggled("a")
+            viewModel.onChatRowLongClicked("a")
             awaitItem()
             viewModel.onSelectionToggled("b")
             awaitItem()
@@ -776,9 +786,7 @@ class ChatHistoryViewModelTest {
 
         viewModel.uiState.test {
             awaitInitialLoaded()
-            viewModel.onEnterSelectMode()
-            awaitItem()
-            viewModel.onSelectionToggled("a")
+            viewModel.onChatRowLongClicked("a")
             awaitItem()
             viewModel.onSelectionToggled("c")
             awaitItem()
@@ -801,9 +809,7 @@ class ChatHistoryViewModelTest {
 
         viewModel.uiState.test {
             awaitInitialLoaded()
-            viewModel.onEnterSelectMode()
-            awaitItem()
-            viewModel.onSelectionToggled("a")
+            viewModel.onChatRowLongClicked("a")
             awaitItem()
             viewModel.onSelectionToggled("c")
             awaitItem()
@@ -887,9 +893,7 @@ class ChatHistoryViewModelTest {
 
         viewModel.uiState.test {
             awaitInitialLoaded()
-            viewModel.onEnterSelectMode()
-            awaitItem()
-            viewModel.onSelectionToggled("a")
+            viewModel.onChatRowLongClicked("a")
             awaitItem()
 
             viewModel.onDeleteSelectedRequested()
@@ -910,9 +914,7 @@ class ChatHistoryViewModelTest {
 
         viewModel.uiState.test {
             awaitInitialLoaded()
-            viewModel.onEnterSelectMode()
-            awaitItem() // Selecting({})
-            viewModel.onSelectionToggled("a")
+            viewModel.onChatRowLongClicked("a")
             awaitItem() // Selecting({a})
 
             viewModel.onDeleteSelectedRequested()
@@ -1219,7 +1221,7 @@ class ChatHistoryViewModelTest {
         source.value = listOf(item("a"))
         viewModel.uiState.test {
             awaitInitialLoaded()
-            viewModel.onEnterSelectMode()
+            viewModel.onChatRowLongClicked("a")
             awaitItem()
             viewModel.onFireIconClicked()
             cancelAndIgnoreRemainingEvents()
@@ -1247,9 +1249,7 @@ class ChatHistoryViewModelTest {
         source.value = listOf(item("a"), item("b"))
         viewModel.uiState.test {
             awaitInitialLoaded()
-            viewModel.onEnterSelectMode()
-            awaitItem()
-            viewModel.onSelectionToggled("a")
+            viewModel.onChatRowLongClicked("a")
             awaitItem()
             viewModel.onDeleteSelectedRequested()
             cancelAndIgnoreRemainingEvents()
@@ -1263,9 +1263,7 @@ class ChatHistoryViewModelTest {
         source.value = listOf(item("a"), item("b"), item("c"))
         viewModel.uiState.test {
             awaitInitialLoaded()
-            viewModel.onEnterSelectMode()
-            awaitItem()
-            viewModel.onSelectionToggled("a")
+            viewModel.onChatRowLongClicked("a")
             awaitItem()
             viewModel.onSelectionToggled("b")
             awaitItem()
@@ -1322,13 +1320,6 @@ class ChatHistoryViewModelTest {
     }
 
     @Test
-    fun `onEnterSelectMode fires select mode entered`() = runTest {
-        viewModel.onEnterSelectMode()
-        verify(pixel).fire(DuckChatPixelName.DUCK_CHAT_HISTORY_SELECT_MODE_ENTERED_COUNT)
-        verify(pixel).fire(DuckChatPixelName.DUCK_CHAT_HISTORY_SELECT_MODE_ENTERED_DAILY, type = Daily())
-    }
-
-    @Test
     fun `onChatRowLongClicked entering from default mode fires select mode entered`() = runTest {
         source.value = listOf(item("a"))
         viewModel.uiState.test {
@@ -1345,7 +1336,7 @@ class ChatHistoryViewModelTest {
         source.value = listOf(item("a"), item("b"))
         viewModel.uiState.test {
             awaitInitialLoaded()
-            viewModel.onEnterSelectMode()
+            viewModel.onChatRowLongClicked("a")
             awaitItem()
             viewModel.onSelectAllToggled()
             cancelAndIgnoreRemainingEvents()
@@ -1377,9 +1368,7 @@ class ChatHistoryViewModelTest {
         source.value = listOf(item("a"), item("b"))
         viewModel.uiState.test {
             awaitInitialLoaded()
-            viewModel.onEnterSelectMode()
-            awaitItem()
-            viewModel.onSelectionToggled("a")
+            viewModel.onChatRowLongClicked("a")
             cancelAndIgnoreRemainingEvents()
         }
         viewModel.onDownloadSelectedRequested()

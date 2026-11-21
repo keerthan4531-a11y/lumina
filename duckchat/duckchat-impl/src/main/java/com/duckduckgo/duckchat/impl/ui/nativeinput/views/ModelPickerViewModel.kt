@@ -20,12 +20,15 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.duckduckgo.anvil.annotations.ContributesViewModel
+import com.duckduckgo.codegen.annotations.ContributesViewModel
 import com.duckduckgo.di.scopes.ViewScope
 import com.duckduckgo.duckchat.api.nativeinput.NativeInputStateProvider
+import com.duckduckgo.duckchat.impl.DuckChatInternal
 import com.duckduckgo.duckchat.impl.R
+import com.duckduckgo.duckchat.impl.feature.DuckChatFeature
 import com.duckduckgo.duckchat.impl.models.AIChatModel
 import com.duckduckgo.duckchat.impl.models.DuckAiModelManager
+import com.duckduckgo.duckchat.impl.models.ModelLabel
 import com.duckduckgo.duckchat.impl.models.ModelProvider
 import com.duckduckgo.duckchat.impl.models.ModelState
 import com.duckduckgo.duckchat.impl.models.UserTier
@@ -51,7 +54,14 @@ import kotlinx.coroutines.launch
 import logcat.logcat
 import javax.inject.Inject
 
-data class ModelSection(@StringRes val headerRes: Int?, val models: List<AIChatModel>)
+data class ModelSection(
+    @StringRes val headerRes: Int?,
+    val models: List<AIChatModel>,
+    /** Rows in a gated section open an upsell instead of selecting, so they render the follow-up ellipsis. */
+    val gated: Boolean = false,
+    /** Set on the gated section, for the upsell impression pixel. */
+    val gatedHeader: GatedHeader? = null,
+)
 
 /** Emitted when the user picks a model during the FE recovery model-change flow. */
 sealed class PickerModelChange {
@@ -65,9 +75,14 @@ class ModelPickerViewModel @Inject constructor(
     private val nativeInputStateProvider: NativeInputStateProvider,
     private val duckAiChatStore: DuckAiChatStore,
     private val effectiveModelProvider: EffectiveModelProvider,
+    private val duckChatFeature: DuckChatFeature,
+    private val duckChatInternal: DuckChatInternal,
 ) : ViewModel() {
 
     val state: StateFlow<ModelState> = modelManager.modelState
+
+    /** FE recovery "Switch Model" events, carrying the target tabId. The view filters to its own tab. */
+    val showPickerEvents: Flow<String> = duckChatInternal.showModelPickerEvents
 
     private val currentChat = MutableStateFlow<DuckAiChat?>(null)
 
@@ -139,6 +154,15 @@ class ModelPickerViewModel @Inject constructor(
         initialValue = modelManager.modelState.value.selectedModelShortName,
     )
 
+    /** Provider icon of the model shown on the chip, used when the chip collapses to an icon. */
+    val chipIconRes: StateFlow<Int> = combine(modelManager.modelState, effectiveModelId) { modelState, id ->
+        modelState.models.firstOrNull { it.id == id }?.let(::getIconResForModel) ?: R.drawable.ic_ai_model_oss_16
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = R.drawable.ic_ai_model_oss_16,
+    )
+
     /** True once a model was picked during the current recovery window (set synchronously in onModelTapped). */
     fun hasPendingRecoverySelection(): Boolean = recoverySelectedModelId.value != null
 
@@ -170,7 +194,17 @@ class ModelPickerViewModel @Inject constructor(
 
     /** Subscription-funnel impression: the model picker was shown to the user. */
     fun onPickerShown(surface: PickerSurface) {
-        duckChatPixels.fireModelPickerShown(effectiveOrigin(surface))
+        val origin = effectiveOrigin(surface)
+        duckChatPixels.fireModelPickerShown(origin)
+        val state = modelManager.modelState.value
+        buildSections(state).firstOrNull { it.gated }?.gatedHeader?.let { header ->
+            duckChatPixels.firePickerUpsellShown(
+                source = UPSELL_SOURCE_MODEL_PICKER,
+                header = header.pixelValue,
+                currentTier = state.userTier.toParam(),
+                origin = origin,
+            )
+        }
     }
 
     /**
@@ -211,7 +245,7 @@ class ModelPickerViewModel @Inject constructor(
         val origin = effectiveOrigin(surface)
         routeUpsell(userTier, requiredTier, origin, modelState.isSubscriptionEligible)?.let { upsell ->
             duckChatPixels.fireSubscriptionUpsellTriggered(
-                source = "model_picker",
+                source = UPSELL_SOURCE_MODEL_PICKER,
                 currentTier = userTier.toParam(),
                 requiredTier = requiredTier.toParam(),
                 flowType = upsell.toFlowTypeParam(),
@@ -221,15 +255,34 @@ class ModelPickerViewModel @Inject constructor(
         }
     }
 
+    fun updatedPickersEnabled(): Boolean = duckChatFeature.updatedPickers().isEnabled()
+
     fun buildSections(state: ModelState): List<ModelSection> {
-        val byTier = state.models.groupBy { it.requiredTier }
         // Models with a null requiredTier (non-public access tiers only, e.g. "internal") have no
         // section to land in and are intentionally hidden from the picker.
+        val public = state.models.filter { it.requiredTier != null }
+        if (!updatedPickersEnabled()) {
+            val byTier = public.groupBy { it.requiredTier }
+            return listOfNotNull(
+                byTier[UserTier.FREE].orEmpty().toSectionOrNull(headerRes = null),
+                byTier[UserTier.PLUS].orEmpty().toSectionOrNull(R.string.duckAiModelPickerPlusModels),
+                byTier[UserTier.PRO].orEmpty().toSectionOrNull(R.string.duckAiModelPickerProModels),
+            )
+        }
+        val (available, gated) = public.partition { it.isAccessible }
+        val gatedHeader = gatedSectionHeader(gated.map { it.requiredTier }, state.isFreeTrialEligible)
         return listOfNotNull(
-            byTier[UserTier.FREE].orEmpty().toSectionOrNull(headerRes = null),
-            byTier[UserTier.PLUS].orEmpty().toSectionOrNull(R.string.duckAiModelPickerPlusModels),
-            byTier[UserTier.PRO].orEmpty().toSectionOrNull(R.string.duckAiModelPickerProModels),
+            available.toSectionOrNull(headerRes = null),
+            gated.toSectionOrNull(headerRes = gatedHeader.titleRes, gated = true, gatedHeader = gatedHeader),
         )
+    }
+
+    @StringRes
+    fun subtitleResFor(model: AIChatModel): Int? = when (model.label) {
+        ModelLabel.EVERYDAY_USE -> R.string.duckAiModelPickerLabelEverydayUse
+        ModelLabel.USES_LIMITS_FASTER -> R.string.duckAiModelPickerLabelUsesLimitsFaster
+        // A label this version does not know still promotes the model, but we have no copy for it.
+        ModelLabel.UNKNOWN, null -> null
     }
 
     @DrawableRes
@@ -242,6 +295,9 @@ class ModelPickerViewModel @Inject constructor(
         ModelProvider.OSS, ModelProvider.UNKNOWN -> R.drawable.ic_ai_model_oss_16
     }
 
-    private fun List<AIChatModel>.toSectionOrNull(@StringRes headerRes: Int?): ModelSection? =
-        takeIf { it.isNotEmpty() }?.let { ModelSection(headerRes, it) }
+    private fun List<AIChatModel>.toSectionOrNull(
+        @StringRes headerRes: Int?,
+        gated: Boolean = false,
+        gatedHeader: GatedHeader? = null,
+    ): ModelSection? = takeIf { it.isNotEmpty() }?.let { ModelSection(headerRes, it, gated, gatedHeader) }
 }

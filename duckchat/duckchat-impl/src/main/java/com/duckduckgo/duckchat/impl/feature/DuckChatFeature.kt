@@ -16,11 +16,10 @@
 
 package com.duckduckgo.duckchat.impl.feature
 
-import com.duckduckgo.anvil.annotations.ContributesRemoteFeature
+import com.duckduckgo.codegen.annotations.ContributesRemoteFeature
 import com.duckduckgo.di.scopes.AppScope
 import com.duckduckgo.feature.toggles.api.Toggle
 import com.duckduckgo.feature.toggles.api.Toggle.DefaultFeatureValue
-import com.duckduckgo.feature.toggles.api.Toggle.InternalAlwaysEnabled
 
 /**
  * This is the class that represents the aiChat feature flags
@@ -30,6 +29,9 @@ import com.duckduckgo.feature.toggles.api.Toggle.InternalAlwaysEnabled
     featureName = "aiChat",
 )
 interface DuckChatFeature {
+    @Toggle.DefaultValue(DefaultFeatureValue.FALSE)
+    fun pdfPageContext(): Toggle
+
     /**
      * @return `true` when the remote config has the global "aiChat" feature flag enabled
      * If the remote feature is not present defaults to `false`
@@ -83,24 +85,9 @@ interface DuckChatFeature {
     fun standaloneMigration(): Toggle
 
     /**
-     * @return `true` when the "Hide AI Generated Images" option should be visible in AI Features Settings.
-     */
-    @Toggle.DefaultValue(DefaultFeatureValue.INTERNAL)
-    fun showHideAiGeneratedImages(): Toggle
-
-    /**
-     * @return `true` when the Native Input Field should be used instead of the web-based input.
-     * If the remote feature is not present defaults to `true`.
-     */
-    @InternalAlwaysEnabled
-    @Toggle.DefaultValue(DefaultFeatureValue.TRUE)
-    fun nativeInputField(): Toggle
-
-    /**
      * @return `true` when Duck.ai should use the native chat input integration
      * (the `native-input` URL param plus the `supportsNativeChatInput` /
-     * `supportsNativePrompt` JS flags). Has no effect unless [nativeInputField]
-     * is also enabled. When disabled, Duck.ai contextual and full modes fall
+     * `supportsNativePrompt` JS flags). When disabled, Duck.ai contextual and full modes fall
      * back to the web input.
      * If the remote feature is not present defaults to `true`.
      */
@@ -231,13 +218,6 @@ interface DuckChatFeature {
     fun duckAiVoiceChatService(): Toggle
 
     /**
-     * @return `true` when context-aware suggested prompts are shown on the contextual Duck.ai start surface.
-     * If the remote feature is not present defaults to `internal`.
-     */
-    @Toggle.DefaultValue(DefaultFeatureValue.INTERNAL)
-    fun contextualSuggestedPrompts(): Toggle
-
-    /**
      * @return `true` when the native controls for AI Features are enabled in the app.
      * If the remote feature is not present defaults to `internal`
      */
@@ -245,36 +225,14 @@ interface DuckChatFeature {
     fun aiFeaturesNativeControls(): Toggle
 
     /**
-     * @return Toggle iseÉnabled `true` when the remove chat history feature is enabled.
-     * If the remote feature is not present defaults to `true`
-     */
-    @Toggle.DefaultValue(DefaultFeatureValue.TRUE)
-    fun removeChatHistory(): Toggle
-
-    /**
      * @return `true` when the Duck.ai contextual sheet's initial INPUT state should use the native
-     * unified input widget as its composer. Gated together with [nativeChatInput] (and
-     * [nativeInputField]): when this is off but native chat input is on, the contextual sheet uses
-     * the legacy input for INPUT mode while still using the native widget in WEBVIEW (in-chat) mode.
+     * unified input widget as its composer. Gated together with [nativeChatInput]: when this is off
+     * but native chat input is on, the contextual sheet uses the legacy input for INPUT mode while
+     * still using the native widget in WEBVIEW (in-chat) mode.
      * When native chat input is off, this has no effect (everything falls back to legacy/web input).
      */
     @Toggle.DefaultValue(DefaultFeatureValue.INTERNAL)
     fun contextualNativeInput(): Toggle
-
-    /**
-     * @return `true` when the native input attachment layout changes are enabled: the attachment row is
-     * placed above the text input, and the contextual sheet keeps its expanded padding regardless of focus.
-     * If the remote feature is not present defaults to `internal`.
-     */
-    @Toggle.DefaultValue(DefaultFeatureValue.INTERNAL)
-    fun nativeInputAttachmentChanges(): Toggle
-
-    /**
-     * @return `true` when the redesigned Duck.ai contextual sheet UI and flow are enabled.
-     * If the remote feature is not present defaults to `INTERNAL`.
-     */
-    @Toggle.DefaultValue(DefaultFeatureValue.INTERNAL)
-    fun contextualSheetRedesign(): Toggle
 
     /**
      * @return `true` when the All Chats entry (and its divider) is shown in the Duck.ai address bar menu.
@@ -289,6 +247,13 @@ interface DuckChatFeature {
      */
     @Toggle.DefaultValue(DefaultFeatureValue.INTERNAL)
     fun sendDuckAiSessionWideEvent(): Toggle
+
+    /**
+     * @return `true` when the Duck.ai response wait wide event should be sent
+     * If the remote feature is not present defaults to `internal`
+     */
+    @Toggle.DefaultValue(DefaultFeatureValue.INTERNAL)
+    fun sendDuckAiResponseWaitWideEvent(): Toggle
 
     /**
      * @return `true` when the updated Duck.ai model and reasoning pickers are enabled: models grouped
@@ -315,4 +280,57 @@ interface DuckChatFeature {
      */
     @Toggle.DefaultValue(DefaultFeatureValue.TRUE)
     fun contextualEntryDismissOnTabChange(): Toggle
+
+    /**
+     * @return `true` when the "Ask Duck.ai" text selection menu item is enabled.
+     * If the remote feature is not present defaults to `INTERNAL`.
+     */
+    @Toggle.DefaultValue(DefaultFeatureValue.INTERNAL)
+    fun duckAiTextSelectionAction(): Toggle
+
+    /**
+     * @return `true` when native Duck.ai usage-limit and high-usage model notices may be shown.
+     * If the remote feature is not present defaults to `internal`.
+     */
+    @Toggle.DefaultValue(DefaultFeatureValue.INTERNAL)
+    fun duckAiUsageWarnings(): Toggle
+
+    /**
+     * @return `true` when the Duck.ai Terms of Service consent is handled by the native input
+     * (disclaimer under the input, consent carried by the first prompt submit).
+     * If the remote feature is not present defaults to `internal`.
+     */
+    @Toggle.DefaultValue(DefaultFeatureValue.INTERNAL)
+    fun nativeToSConsent(): Toggle
+
+    /**
+     * @return `true` when the native input shows the privacy disclaimer for image and file attachments.
+     * If the remote feature is not present defaults to `internal`.
+     */
+    @Toggle.DefaultValue(DefaultFeatureValue.INTERNAL)
+    fun attachmentPrivacyDisclaimer(): Toggle
+
+    /**
+     * @return `true` when the duckduckgo.com homepage may list the user's Duck.ai chats via `getAIChats`.
+     * If the remote feature is not present defaults to `internal`.
+     */
+    @Toggle.DefaultValue(DefaultFeatureValue.INTERNAL)
+    fun homepageChatSuggestions(): Toggle
+
+    /**
+     * @return `true` when Duck.ai promo campaigns are supported. Exposed to Duck.ai as `supportsBonusOffer`.
+     * If the remote feature is not present defaults to `internal`.
+     */
+    @Toggle.DefaultValue(DefaultFeatureValue.INTERNAL)
+    fun duckAiPromoCampaigns(): Toggle
+
+    /**
+     * @return `true` when Duck.ai promo cards are supported. Exposed to Duck.ai as `supportsPromoCards`.
+     * If the remote feature is not present defaults to `internal`.
+     */
+    @Toggle.DefaultValue(DefaultFeatureValue.INTERNAL)
+    fun duckAiPromoCards(): Toggle
+
+    @Toggle.DefaultValue(DefaultFeatureValue.INTERNAL)
+    fun newChatHints(): Toggle
 }

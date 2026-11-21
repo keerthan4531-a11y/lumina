@@ -16,7 +16,6 @@
 
 plugins {
     id 'com.android.library'
-    id 'kotlin-android'
     id 'com.google.devtools.ksp'
     id 'androidx.room'
 }
@@ -28,9 +27,6 @@ android {
         test.assets.srcDirs += files("$projectDir/schemas")
     }
     namespace 'com.duckduckgo.remote.messaging.store'
-    compileOptions {
-        coreLibraryDesugaringEnabled = true
-    }
     testOptions {
         unitTests {
             includeAndroidResources = true
@@ -53,6 +49,4 @@ dependencies {
     testImplementation Testing.robolectric
     testImplementation AndroidX.test.ext.junit
     testImplementation AndroidX.room.testing
-
-    coreLibraryDesugaring Android.tools.desugarJdkLibs
 }

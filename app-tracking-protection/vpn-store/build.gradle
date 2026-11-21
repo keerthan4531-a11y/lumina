@@ -16,7 +16,6 @@
 
 plugins {
     id 'com.android.library'
-    id 'kotlin-android'
     id 'com.google.devtools.ksp'
     id 'androidx.room'
 }
@@ -33,9 +32,6 @@ android {
         unitTests {
             includeAndroidResources = true
         }
-    }
-    compileOptions {
-        coreLibraryDesugaringEnabled = true
     }
     room {
         schemaDirectory("$projectDir/schemas")
@@ -58,8 +54,6 @@ dependencies {
     // Room
     implementation AndroidX.room.runtime
     implementation AndroidX.room.rxJava2
-    // need access to Dagger annotations
-    implementation Google.dagger
     ksp AndroidX.room.compiler
     testImplementation AndroidX.room.testing
     // multi-process shared preferences
@@ -75,6 +69,4 @@ dependencies {
     testImplementation AndroidX.test.ext.junit
 
     androidTestUtil AndroidX.test.orchestrator
-
-    coreLibraryDesugaring Android.tools.desugarJdkLibs
 }

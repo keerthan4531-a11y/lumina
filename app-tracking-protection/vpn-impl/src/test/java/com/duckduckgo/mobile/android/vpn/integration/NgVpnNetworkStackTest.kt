@@ -66,7 +66,7 @@ class NgVpnNetworkStackTest {
 
         ngVpnNetworkStack = NgVpnNetworkStack(
             appBuildConfig,
-            { vpnNetwork },
+            lazy { vpnNetwork },
             runtime,
             appTrackerDetector,
             trackingProtectionAppsRepository,
@@ -76,6 +76,11 @@ class NgVpnNetworkStackTest {
             coroutineRule.testDispatcherProvider,
             fakeDnsProvider,
         )
+    }
+
+    @Test
+    fun whenCheckingNeedsNetworkToPrepareThenFalse() {
+        assertFalse(ngVpnNetworkStack.needsNetworkToPrepare)
     }
 
     @Test

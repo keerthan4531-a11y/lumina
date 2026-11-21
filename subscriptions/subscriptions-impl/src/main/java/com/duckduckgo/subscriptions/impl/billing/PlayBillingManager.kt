@@ -46,9 +46,11 @@ import com.duckduckgo.subscriptions.impl.wideevents.BillingFlowInitFailureContex
 import com.duckduckgo.subscriptions.impl.wideevents.LastLoadProductsOutcome
 import com.duckduckgo.subscriptions.impl.wideevents.SubscriptionPurchaseWideEvent
 import com.duckduckgo.subscriptions.impl.wideevents.SubscriptionSwitchWideEvent
-import com.squareup.anvil.annotations.ContributesBinding
-import com.squareup.anvil.annotations.ContributesMultibinding
-import dagger.SingleInstanceIn
+import com.duckduckgo.subscriptions.impl.wideevents.SubscriptionUndoCancellationWideEvent
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.ContributesIntoSet
+import dev.zacsweers.metro.SingleIn
+import dev.zacsweers.metro.binding
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -85,6 +87,16 @@ interface PlayBillingManager {
     )
 
     /**
+     * Replaces the current canceled (not expired) plan with the same plan, without proration
+     */
+    suspend fun launchCancellationUndoFlow(
+        activity: Activity,
+        planId: String,
+        externalId: String,
+        oldPurchaseToken: String,
+    )
+
+    /**
      * Launches the subscription update flow
      *
      * It is safe to call this method without specifying dispatcher as it's handled internally
@@ -112,9 +124,9 @@ interface PlayBillingManager {
     suspend fun getLatestPurchase(): LatestPurchaseResult
 }
 
-@SingleInstanceIn(AppScope::class)
-@ContributesBinding(AppScope::class, boundType = PlayBillingManager::class)
-@ContributesMultibinding(scope = AppScope::class, boundType = MainProcessLifecycleObserver::class)
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class, binding = binding<PlayBillingManager>())
+@ContributesIntoSet(scope = AppScope::class, binding = binding<MainProcessLifecycleObserver>())
 class RealPlayBillingManager @Inject constructor(
     @AppCoroutineScope val coroutineScope: CoroutineScope,
     private val pixelSender: SubscriptionPixelSender,
@@ -122,11 +134,13 @@ class RealPlayBillingManager @Inject constructor(
     private val dispatcherProvider: DispatcherProvider,
     private val subscriptionPurchaseWideEvent: SubscriptionPurchaseWideEvent,
     private val subscriptionSwitchWideEvent: SubscriptionSwitchWideEvent,
+    private val subscriptionUndoCancellationWideEvent: SubscriptionUndoCancellationWideEvent,
 ) : PlayBillingManager, MainProcessLifecycleObserver {
 
     private val connectionMutex = Mutex()
     private var connectionJob: Job? = null
     private var billingFlowInProgress = false
+    private var currentFlowType = BillingFlowType.PURCHASE
 
     // PurchaseState
     private val _purchaseState = MutableSharedFlow<PurchaseState>()
@@ -212,7 +226,31 @@ class RealPlayBillingManager @Inject constructor(
         planId: String,
         externalId: String,
         offerId: String?,
+    ) = launchPurchaseFlow(activity, planId, externalId, offerId, BillingFlowType.PURCHASE)
+
+    override suspend fun launchCancellationUndoFlow(
+        activity: Activity,
+        planId: String,
+        externalId: String,
+        oldPurchaseToken: String,
+    ) = launchReplacementFlow(
+        activity = activity,
+        newPlanId = planId,
+        externalId = externalId,
+        newOfferId = null,
+        oldPurchaseToken = oldPurchaseToken,
+        replacementMode = SubscriptionReplacementMode.WITHOUT_PRORATION,
+        flowType = BillingFlowType.CANCELLATION_UNDO,
+    )
+
+    private suspend fun launchPurchaseFlow(
+        activity: Activity,
+        planId: String,
+        externalId: String,
+        offerId: String?,
+        flowType: BillingFlowType,
     ) = withContext(dispatcherProvider.io()) {
+        currentFlowType = flowType
         if (!billingClient.ready) {
             logcat { "Service not ready" }
             connect()
@@ -233,19 +271,21 @@ class RealPlayBillingManager @Inject constructor(
                 productDetails == null -> BillingFlowInitFailureContext.Reason.PRODUCT_ID_NOT_FOUND
                 else -> BillingFlowInitFailureContext.Reason.OFFER_NOT_FOUND
             }
-            subscriptionPurchaseWideEvent.onBillingFlowInitFailure(
-                error = error,
-                failureContext = BillingFlowInitFailureContext(
-                    reason = reason,
-                    requestedProductId = subscriptionProduct,
-                    requestedPlanId = planId,
-                    requestedOfferId = offerId,
-                    loadedProductIds = products.map { it.productId },
-                    billingClientReady = billingClient.ready,
-                    lastLoadProductsOutcome = lastLoadProductsOutcome,
-                ),
-            )
-            _purchaseState.emit(PurchaseState.Failure(error))
+            if (flowType == BillingFlowType.PURCHASE) {
+                subscriptionPurchaseWideEvent.onBillingFlowInitFailure(
+                    error = error,
+                    failureContext = BillingFlowInitFailureContext(
+                        reason = reason,
+                        requestedProductId = subscriptionProduct,
+                        requestedPlanId = planId,
+                        requestedOfferId = offerId,
+                        loadedProductIds = products.map { it.productId },
+                        billingClientReady = billingClient.ready,
+                        lastLoadProductsOutcome = lastLoadProductsOutcome,
+                    ),
+                )
+            }
+            emitLaunchFailure(error)
             return@withContext
         }
 
@@ -258,15 +298,19 @@ class RealPlayBillingManager @Inject constructor(
 
         when (launchBillingFlowResult) {
             LaunchBillingFlowResult.Success -> {
-                subscriptionPurchaseWideEvent.onBillingFlowInitSuccess()
+                if (flowType == BillingFlowType.PURCHASE) {
+                    subscriptionPurchaseWideEvent.onBillingFlowInitSuccess()
+                }
                 _purchaseState.emit(InProgress)
                 billingFlowInProgress = true
             }
 
             is LaunchBillingFlowResult.Failure -> {
                 val error = "Billing error: ${launchBillingFlowResult.error.name}"
-                subscriptionPurchaseWideEvent.onBillingFlowInitFailure(error)
-                _purchaseState.emit(PurchaseState.Failure(error))
+                if (flowType == BillingFlowType.PURCHASE) {
+                    subscriptionPurchaseWideEvent.onBillingFlowInitFailure(error)
+                }
+                emitLaunchFailure(error)
             }
         }
     }
@@ -278,7 +322,18 @@ class RealPlayBillingManager @Inject constructor(
         newOfferId: String?,
         oldPurchaseToken: String,
         replacementMode: SubscriptionReplacementMode,
+    ) = launchReplacementFlow(activity, newPlanId, externalId, newOfferId, oldPurchaseToken, replacementMode, BillingFlowType.PLAN_SWITCH)
+
+    private suspend fun launchReplacementFlow(
+        activity: Activity,
+        newPlanId: String,
+        externalId: String,
+        newOfferId: String?,
+        oldPurchaseToken: String,
+        replacementMode: SubscriptionReplacementMode,
+        flowType: BillingFlowType,
     ) = withContext(dispatcherProvider.io()) {
+        currentFlowType = flowType
         if (!billingClient.ready) {
             logcat { "Service not ready" }
             connect()
@@ -289,8 +344,8 @@ class RealPlayBillingManager @Inject constructor(
         if (oldPurchaseToken.isEmpty()) {
             val errorMessage = "empty old purchase token"
             logcat { "Billing: $errorMessage" }
-            subscriptionSwitchWideEvent.onBillingFlowInitFailure(errorMessage)
-            _purchaseState.emit(PurchaseState.Failure(errorMessage))
+            reportReplacementFlowInitFailure(flowType, errorMessage)
+            emitLaunchFailure(errorMessage)
             return@withContext
         }
 
@@ -306,8 +361,8 @@ class RealPlayBillingManager @Inject constructor(
         if (productDetails == null || offerToken == null) {
             val errorMessage = "Missing product details"
             logcat { "Billing: $errorMessage" }
-            subscriptionSwitchWideEvent.onBillingFlowInitFailure(errorMessage)
-            _purchaseState.emit(PurchaseState.Failure(errorMessage))
+            reportReplacementFlowInitFailure(flowType, errorMessage)
+            emitLaunchFailure(errorMessage)
             return@withContext
         }
 
@@ -322,19 +377,45 @@ class RealPlayBillingManager @Inject constructor(
 
         when (launchBillingFlowResult) {
             LaunchBillingFlowResult.Success -> {
-                subscriptionSwitchWideEvent.onBillingFlowInitSuccess()
+                reportReplacementFlowInitSuccess(flowType)
                 _purchaseState.emit(InProgress)
                 billingFlowInProgress = true
             }
 
             is LaunchBillingFlowResult.Failure -> {
-                subscriptionSwitchWideEvent.onBillingFlowInitFailure(launchBillingFlowResult.error.name)
-                _purchaseState.emit(PurchaseState.Failure(launchBillingFlowResult.error.name))
+                reportReplacementFlowInitFailure(flowType, launchBillingFlowResult.error.name)
+                emitLaunchFailure(launchBillingFlowResult.error.name)
             }
         }
     }
 
+    private suspend fun emitLaunchFailure(error: String) {
+        currentFlowType = BillingFlowType.PURCHASE
+        _purchaseState.emit(PurchaseState.Failure(error))
+    }
+
+    private suspend fun reportReplacementFlowInitSuccess(flowType: BillingFlowType) {
+        when (flowType) {
+            BillingFlowType.PLAN_SWITCH -> subscriptionSwitchWideEvent.onBillingFlowInitSuccess()
+            BillingFlowType.CANCELLATION_UNDO -> subscriptionUndoCancellationWideEvent.onBillingFlowInitSuccess()
+            BillingFlowType.PURCHASE -> Unit
+        }
+    }
+
+    private suspend fun reportReplacementFlowInitFailure(
+        flowType: BillingFlowType,
+        error: String,
+    ) {
+        when (flowType) {
+            BillingFlowType.PLAN_SWITCH -> subscriptionSwitchWideEvent.onBillingFlowInitFailure(error)
+            BillingFlowType.CANCELLATION_UNDO -> subscriptionUndoCancellationWideEvent.onBillingFlowInitFailure(error)
+            BillingFlowType.PURCHASE -> Unit
+        }
+    }
+
     private fun onPurchasesUpdated(result: PurchasesUpdateResult) {
+        val flowType = currentFlowType
+        currentFlowType = BillingFlowType.PURCHASE
         coroutineScope.launch {
             when (result) {
                 is PurchasePresent -> {
@@ -353,7 +434,9 @@ class RealPlayBillingManager @Inject constructor(
                 }
 
                 is PurchasesUpdateResult.Failure -> {
-                    pixelSender.reportPurchaseFailureStore(result.errorType)
+                    if (flowType == BillingFlowType.PURCHASE) {
+                        pixelSender.reportPurchaseFailureStore(result.errorType)
+                    }
                     _purchaseState.emit(PurchaseState.Failure(result.errorType))
                 }
             }
@@ -459,4 +542,10 @@ sealed class PurchaseState {
 
     data object Canceled : PurchaseState()
     data class Failure(val errorType: String) : PurchaseState()
+}
+
+enum class BillingFlowType {
+    PURCHASE,
+    PLAN_SWITCH,
+    CANCELLATION_UNDO,
 }

@@ -101,6 +101,7 @@ object SubscriptionsConstants {
 
     const val TRIAL_QUERY_PARAM_KEY = "trial"
     const val PIR_QUERY_PARAM_KEY = "pir"
+    const val PERFORMANCE_OPTIMIZED_PAYWALLS_COHORT_QUERY_PARAM_KEY = "experiment_perfpaywall"
 
     // Subscription-funnel origin for the app-settings "Get Subscription" entry point. Used both to
     // launch the buy webview (ProSettingView) and on the app-settings click pixel (SubscriptionPixelSender).
@@ -120,6 +121,12 @@ object SubscriptionsConstants {
         "funnel_duckai_android__modelpicker",
         "funnel_duckai_android__reasoningdropdown",
         "funnel_duckai_android__switchmodel",
+        "funnel_freescan_android",
+        "funnel_freescan_android__appsettingspostscan",
+        "funnel_freescan_android__appsettingsprescan",
+        "funnel_freescan_android__freescanbanner",
+        "funnel_freescan_android__scancompletenotification",
+        "funnel_freescan_android__viewresultsbanner",
         "funnel_modal_android__skippedonboardingupsell",
         "funnel_modal_android__subscriptionnudge",
         "funnel_onboarding_android",

@@ -23,8 +23,9 @@ import com.duckduckgo.common.utils.CurrentTimeProvider
 import com.duckduckgo.di.scopes.AppScope
 import com.duckduckgo.eventhub.impl.EventHubFeature
 import com.duckduckgo.eventhub.impl.di.EventHubDispatcher
-import com.squareup.anvil.annotations.ContributesBinding
-import dagger.SingleInstanceIn
+import com.duckduckgo.eventhub.impl.metrics.ExperimentMetricsHandler
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -34,7 +35,6 @@ import logcat.LogPriority.DEBUG
 import logcat.LogPriority.VERBOSE
 import logcat.logcat
 import org.json.JSONObject
-import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
 interface EventHubPixelManager {
@@ -63,7 +63,7 @@ interface EventHubPixelManager {
 }
 
 @ContributesBinding(AppScope::class)
-@SingleInstanceIn(AppScope::class)
+@SingleIn(AppScope::class)
 class RealEventHubPixelManager @Inject constructor(
     private val repository: EventHubRepository,
     private val pixel: Pixel,
@@ -71,12 +71,12 @@ class RealEventHubPixelManager @Inject constructor(
     @AppCoroutineScope private val appCoroutineScope: CoroutineScope,
     @EventHubDispatcher private val pixelDispatcher: CoroutineDispatcher,
     private val eventHubFeature: EventHubFeature,
+    private val metricsHandler: ExperimentMetricsHandler,
 ) : EventHubPixelManager {
 
     private var cachedTelemetryConfigs: List<TelemetryPixelConfig>? = null
 
-    private val dedupSeen = ConcurrentHashMap<String, MutableSet<String>>()
-    private val webViewCurrentUrl = ConcurrentHashMap<String, String>()
+    private val deduplicator = WebEventDeduplicator()
     private val schedulerJob = ConflatedJob()
 
     @Volatile
@@ -110,12 +110,10 @@ class RealEventHubPixelManager @Inject constructor(
     }
 
     override fun onNavigationStarted(webViewId: String, url: String) {
-        if (!isEnabled()) return
-        if (webViewId.isEmpty() || url.isEmpty()) return
-        val previousUrl = webViewCurrentUrl.put(webViewId, url)
-        if (previousUrl != null && previousUrl != url) {
-            logcat(VERBOSE) { "EventHub: navigation detected for tab $webViewId ($previousUrl -> $url), clearing dedup" }
-            dedupSeen.remove(webViewId)
+        // Recorded even while the hub is off, so a page that was already open when it's switched on still has its URL and the
+        // tab's next navigation clears that page's keys
+        if (deduplicator.onNavigation(webViewId, url)) {
+            logcat(VERBOSE) { "EventHub: tab $webViewId navigated to a different URL, clearing dedup" }
         }
     }
 
@@ -125,8 +123,23 @@ class RealEventHubPixelManager @Inject constructor(
 
         if (!isEnabled()) return
 
+        // Decided as the event arrives, so it is checked against the page its tab is on at that moment
+        if (!deduplicator.isFirstOccurrence(eventType, data.opt("data"), webViewId)) {
+            logcat(VERBOSE) { "EventHub: dropping duplicate $eventType on tab $webViewId" }
+            return
+        }
+
+        // Sampled on arrival: an event that arrives just before a period ends belongs to that period, even if it's processed after
+        val nowMillis = timeProvider.currentTimeMillis()
+        // A payload that isn't an object has no keys, so every data parameter reading it has no value
+        val eventData = data.optJSONObject("data")
+
         appCoroutineScope.launch(pixelDispatcher) {
-            val nowMillis = timeProvider.currentTimeMillis()
+            // Checked again once the work runs: switching the hub off may be handled first, and an immediate pixel has no state
+            // that switching off could clear
+            if (isEnabled()) {
+                fireImmediatePixels(eventType, eventData)
+            }
 
             for (pixelState in repository.getAllPixelStates()) {
                 if (nowMillis >= pixelState.periodEndMillis) continue
@@ -135,10 +148,9 @@ class RealEventHubPixelManager @Inject constructor(
                 var changed = false
 
                 for ((paramName, paramConfig) in pixelState.config.parameters) {
-                    if (paramConfig.isCounter && paramConfig.source == eventType) {
+                    if (paramConfig is TelemetryParameterConfig.Counter && paramConfig.source == eventType) {
                         val paramState = updatedParams[paramName] ?: ParamState(0)
                         if (paramState.stopCounting) continue
-                        if (isDuplicateEvent(pixelState.pixelName, paramName, eventType, webViewId)) continue
 
                         changed = true
                         if (BucketCounter.shouldStopCounting(paramState.value, paramConfig.buckets)) {
@@ -150,6 +162,14 @@ class RealEventHubPixelManager @Inject constructor(
                         val newValue = paramState.value + 1
                         updatedParams[paramName] = paramState.copy(value = newValue)
                         logcat(VERBOSE) { "EventHub: ${pixelState.pixelName}.$paramName incremented to $newValue" }
+                    } else if (paramConfig is TelemetryParameterConfig.Data && paramConfig.source == eventType) {
+                        // Every matching event assigns, so one without the key leaves no value rather than an earlier event's
+                        val paramState = updatedParams[paramName] ?: ParamState(0)
+                        val newValue = dataParameterValue(eventData, paramConfig.dataKey)
+                        if (newValue != paramState.lastDataValue) {
+                            changed = true
+                            updatedParams[paramName] = paramState.copy(lastDataValue = newValue)
+                        }
                     }
                 }
 
@@ -157,18 +177,27 @@ class RealEventHubPixelManager @Inject constructor(
                     repository.savePixelState(pixelState.copy(params = updatedParams))
                 }
             }
+
+            // After the counters, which never suspend, so the metric sends' I/O can't delay a count into the next period.
+            // Checked again here because switching the hub off may be handled before this work runs.
+            if (isEnabled()) {
+                metricsHandler.onEvent(eventType)
+            }
         }
     }
 
-    private fun isDuplicateEvent(pixelName: String, paramName: String, source: String, webViewId: String): Boolean {
-        if (webViewId.isEmpty()) return false
-        val key = "$pixelName:$paramName:$source"
-        val perTab = dedupSeen.computeIfAbsent(webViewId) { ConcurrentHashMap.newKeySet() }
-        if (!perTab.add(key)) {
-            logcat(VERBOSE) { "EventHub: dedup $key:$webViewId (already seen on current page)" }
-            return true
+    private fun fireImmediatePixels(eventType: String, eventData: JSONObject?) {
+        for (config in getTelemetryConfigs()) {
+            val trigger = config.trigger
+            if (!config.isEnabled || trigger !is TelemetryTriggerConfig.Immediate || trigger.source != eventType) continue
+
+            val encodedParams = config.parameters.mapNotNull { (paramName, paramConfig) ->
+                if (paramConfig !is TelemetryParameterConfig.Data) return@mapNotNull null
+                dataParameterValue(eventData, paramConfig.dataKey)?.let { paramName to percentEncode(it) }
+            }.toMap()
+            logcat(DEBUG) { "EventHub: firing immediate pixel ${config.name} encoded=$encodedParams" }
+            pixel.enqueueFire(pixelName = config.name, parameters = emptyMap(), encodedParameters = encodedParams)
         }
-        return false
     }
 
     private fun processPixelStates(): Long {
@@ -209,8 +238,7 @@ class RealEventHubPixelManager @Inject constructor(
                 logcat(DEBUG) { "EventHub: feature disabled, clearing all pixel states" }
                 schedulerJob.cancel()
                 repository.deleteAllPixelStates()
-                dedupSeen.clear()
-                webViewCurrentUrl.clear()
+                deduplicator.clear()
                 return@launch
             }
 
@@ -254,20 +282,21 @@ class RealEventHubPixelManager @Inject constructor(
     }
 
     private fun fireTelemetry(pixelState: PixelState): Long? {
-        val pixelData = buildPixel(pixelState)
+        val counterParams = buildCounterParams(pixelState)
+        val trigger = pixelState.config.trigger
 
-        if (pixelData.isNotEmpty()) {
+        // Only a counter landing in a bucket fires a period pixel: data parameters are carried along but never fire it
+        if (counterParams.isNotEmpty() && trigger is TelemetryTriggerConfig.Period) {
             val additionalParams = mapOf(
-                PARAM_ATTRIBUTION_PERIOD to calculateAttributionPeriod(
-                    pixelState.periodStartMillis,
-                    pixelState.config.trigger.period,
-                ).toString(),
+                PARAM_ATTRIBUTION_PERIOD to calculateAttributionPeriod(pixelState.periodStartMillis, trigger.period).toString(),
             )
-            val allParams = pixelData + additionalParams
-            logcat(DEBUG) { "EventHub: firing pixel ${pixelState.pixelName} params=$allParams" }
+            val allParams = counterParams + additionalParams
+            val encodedParams = buildDataParams(pixelState)
+            logcat(DEBUG) { "EventHub: firing pixel ${pixelState.pixelName} params=$allParams encoded=$encodedParams" }
             pixel.enqueueFire(
                 pixelName = pixelState.pixelName,
                 parameters = allParams,
+                encodedParameters = encodedParams,
             )
         } else {
             logcat(VERBOSE) { "EventHub: skipping pixel ${pixelState.pixelName}, no params" }
@@ -280,12 +309,13 @@ class RealEventHubPixelManager @Inject constructor(
     }
 
     private fun startNewPeriod(pixelConfig: TelemetryPixelConfig): Long? {
+        val trigger = pixelConfig.trigger as? TelemetryTriggerConfig.Period ?: return null
         if (!isInForeground || !isEnabled() || !pixelConfig.isEnabled) {
             logcat(VERBOSE) { "EventHub: skipping startNewPeriod for ${pixelConfig.name}" }
             return null
         }
         val nowMillis = timeProvider.currentTimeMillis()
-        val periodMillis = pixelConfig.trigger.period.periodSeconds * 1000
+        val periodMillis = trigger.period.periodSeconds * 1000
         val periodEndMillis = nowMillis + periodMillis
 
         logcat(VERBOSE) { "EventHub: startNewPeriod ${pixelConfig.name} start=$nowMillis end=$periodEndMillis" }
@@ -302,11 +332,11 @@ class RealEventHubPixelManager @Inject constructor(
         return periodEndMillis
     }
 
-    private fun buildPixel(pixelState: PixelState): Map<String, String> {
+    private fun buildCounterParams(pixelState: PixelState): Map<String, String> {
         val pixelData = mutableMapOf<String, String>()
 
         for ((paramName, paramConfig) in pixelState.config.parameters) {
-            if (paramConfig.isCounter) {
+            if (paramConfig is TelemetryParameterConfig.Counter) {
                 val value = (pixelState.params[paramName] ?: ParamState(0)).value
                 val bucketName = BucketCounter.bucketCount(value, paramConfig.buckets)
                 if (bucketName != null) {
@@ -316,6 +346,13 @@ class RealEventHubPixelManager @Inject constructor(
         }
 
         return pixelData
+    }
+
+    private fun buildDataParams(pixelState: PixelState): Map<String, String> {
+        return pixelState.config.parameters.mapNotNull { (paramName, paramConfig) ->
+            if (paramConfig !is TelemetryParameterConfig.Data) return@mapNotNull null
+            pixelState.params[paramName]?.lastDataValue?.let { paramName to percentEncode(it) }
+        }.toMap()
     }
 
     companion object {

@@ -30,11 +30,12 @@
         android:visibility="gone" />
 
     <include
-        android:id="@+id/includeIntro"
-        layout="@layout/fragment_read_sync_code_camera_intro" />
-
-    <include
         android:id="@+id/includeCamera"
         layout="@layout/fragment_read_sync_code_camera_preview"
+        android:visibility="gone" />
+
+    <include
+        android:id="@+id/includeIntro"
+        layout="@layout/fragment_read_sync_code_camera_intro"
         android:visibility="gone" />
 </FrameLayout>

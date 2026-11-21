@@ -50,21 +50,19 @@ import com.duckduckgo.duckchat.impl.repository.DuckChatFeatureRepository
 import com.duckduckgo.duckchat.impl.store.DefaultTogglePosition
 import com.duckduckgo.duckchat.impl.ui.nativeinput.suggestions.ChatSuggestionsStore
 import com.duckduckgo.duckchat.impl.voice.VoiceSessionStateManager
+import com.duckduckgo.duckchat.impl.wideevents.DuckAiEntryWideEvent
 import com.duckduckgo.feature.toggles.api.FakeFeatureToggleFactory
 import com.duckduckgo.feature.toggles.api.Toggle.State
 import com.duckduckgo.navigation.api.GlobalActivityStarter
 import com.duckduckgo.navigation.api.GlobalActivityStarter.ActivityParams
 import com.duckduckgo.sync.api.DeviceSyncState
 import com.squareup.moshi.Moshi
-import dagger.Lazy
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -79,6 +77,7 @@ import org.junit.runner.RunWith
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.spy
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.eq
@@ -113,6 +112,7 @@ class RealDuckChatTest {
     private val mockVoiceSessionStateManager: VoiceSessionStateManager = mock()
     private val chatSuggestionsStore: ChatSuggestionsStore = mock()
     private val mockDuckAiTabSessionRepository: DuckAiTabSessionRepository = mock()
+    private val entryWideEvent: DuckAiEntryWideEvent = mock()
     private val mockDuckAiModelManager: DuckAiModelManager = mock()
 
     private lateinit var testee: RealDuckChat
@@ -132,8 +132,7 @@ class RealDuckChatTest {
         duckChatFeature.self().setRawStoredState(State(enable = true))
         duckChatFeature.duckAiInputScreen().setRawStoredState(State(enable = true))
         duckChatFeature.duckAiVoiceSearch().setRawStoredState(State(enable = false))
-        // Both default to true in DuckChatFeature; pinned off here so each test opts in explicitly.
-        duckChatFeature.nativeInputField().setRawStoredState(State(enable = false))
+        // Defaults to true in DuckChatFeature; pinned off here so each test opts in explicitly.
         duckChatFeature.nativeChatInput().setRawStoredState(State(enable = false))
         imageUploadFeature.self().setRawStoredState(State(enable = true))
 
@@ -148,7 +147,7 @@ class RealDuckChatTest {
                 mockContext,
                 true,
                 coroutineRule.testScope,
-                Lazy { mockDuckChatPixels },
+                lazy { mockDuckChatPixels },
                 imageUploadFeature,
                 mockBrowserNav,
                 mockDeviceSyncState,
@@ -159,11 +158,12 @@ class RealDuckChatTest {
                 chatSuggestionsStore,
                 mockDuckAiTabSessionRepository,
                 mockDuckAiModelManager,
+                lazy { entryWideEvent },
             ),
         )
         coroutineRule.testScope.advanceUntilIdle()
 
-        whenever(mockBrowserNav.openDuckChat(any(), any(), any(), any())).thenReturn(mockIntent)
+        whenever(mockBrowserNav.openDuckChat(any(), any(), any(), any(), any(), anyOrNull())).thenReturn(mockIntent)
         whenever(mockBrowserNav.closeDuckChat(any())).thenReturn(mockIntent)
     }
 
@@ -276,6 +276,52 @@ class RealDuckChatTest {
     }
 
     @Test
+    fun whenUserSelectedSearchAndDuckAiThenSelectedInputModeIsSearchAndDuckAiWithoutWaitingForConfig() = runTest {
+        whenever(mockDuckChatFeatureRepository.isDuckChatUserEnabled()).thenReturn(true)
+        whenever(mockDuckChatFeatureRepository.isInputScreenUserSettingEnabled()).thenReturn(true)
+
+        assertEquals(NativeInputState.InputMode.SEARCH_AND_DUCK_AI, testee.getSelectedInputMode())
+    }
+
+    @Test
+    fun whenUserTurnedDuckAiOffThenSelectedInputModeIsSearchOnly() = runTest {
+        whenever(mockDuckChatFeatureRepository.isDuckChatUserEnabled()).thenReturn(false)
+        whenever(mockDuckChatFeatureRepository.isInputScreenUserSettingEnabled()).thenReturn(true)
+
+        assertEquals(NativeInputState.InputMode.SEARCH_ONLY, testee.getSelectedInputMode())
+    }
+
+    @Test
+    fun whenInputScreenUserSettingDisabledThenSelectedInputModeIsSearchOnly() = runTest {
+        whenever(mockDuckChatFeatureRepository.isDuckChatUserEnabled()).thenReturn(true)
+        whenever(mockDuckChatFeatureRepository.isInputScreenUserSettingEnabled()).thenReturn(false)
+
+        assertEquals(NativeInputState.InputMode.SEARCH_ONLY, testee.getSelectedInputMode())
+    }
+
+    @Test
+    fun whenDefaultPositionIsDuckAiThenInitialToggleSelectionIsDuckAi() = runTest {
+        whenever(mockDuckChatFeatureRepository.getDefaultTogglePosition()).thenReturn(DefaultTogglePosition.DUCK_AI.name)
+
+        assertEquals(NativeInputState.ToggleSelection.DUCK_AI, testee.getInitialToggleSelection())
+    }
+
+    @Test
+    fun whenDefaultPositionIsLastUsedThenInitialToggleSelectionIsLastUsedSide() = runTest {
+        whenever(mockDuckChatFeatureRepository.getDefaultTogglePosition()).thenReturn(DefaultTogglePosition.LAST_USED.name)
+        whenever(mockDuckChatFeatureRepository.getLastUsedTogglePosition()).thenReturn(DefaultTogglePosition.DUCK_AI.name)
+
+        assertEquals(NativeInputState.ToggleSelection.DUCK_AI, testee.getInitialToggleSelection())
+    }
+
+    @Test
+    fun whenNoDefaultPositionStoredThenInitialToggleSelectionIsSearch() = runTest {
+        whenever(mockDuckChatFeatureRepository.getDefaultTogglePosition()).thenReturn(null)
+
+        assertEquals(NativeInputState.ToggleSelection.SEARCH, testee.getInitialToggleSelection())
+    }
+
+    @Test
     fun whenDuckChatFeatureDisabledThenAvailableInputModeIsSearchOnly() = runTest {
         duckChatFeature.self().setRawStoredState(State(false))
         whenever(mockDuckChatFeatureRepository.isDuckChatUserEnabled()).thenReturn(true)
@@ -325,31 +371,14 @@ class RealDuckChatTest {
     }
 
     @Test
-    fun whenObserveNativeInputFieldEnabledThenEmitFeatureFlagValue() = runTest {
-        duckChatFeature.nativeInputField().setRawStoredState(State(enable = true))
-        testee.onPrivacyConfigDownloaded()
-        advanceUntilIdle()
-
-        assertTrue(testee.observeNativeInputFieldUserSettingEnabled().first())
-
-        duckChatFeature.nativeInputField().setRawStoredState(State(enable = false))
-        testee.onPrivacyConfigDownloaded()
-        advanceUntilIdle()
-
-        assertFalse(testee.observeNativeInputFieldUserSettingEnabled().first())
-    }
-
-    @Test
-    fun whenNoRemoteConfigThenNativeInputFlagsDefaultToEnabled() {
+    fun whenNoRemoteConfigThenNativeChatInputDefaultsToEnabled() {
         val freshFeature = FakeFeatureToggleFactory.create(DuckChatFeature::class.java)
 
-        assertTrue(freshFeature.nativeInputField().isEnabled())
         assertTrue(freshFeature.nativeChatInput().isEnabled())
     }
 
     @Test
     fun whenWidgetAndNativeChatInputEnabledThenObserveNativeChatInputEmitsTrue() = runTest {
-        duckChatFeature.nativeInputField().setRawStoredState(State(enable = true))
         duckChatFeature.nativeChatInput().setRawStoredState(State(enable = true))
 
         testee.onPrivacyConfigDownloaded()
@@ -360,7 +389,6 @@ class RealDuckChatTest {
 
     @Test
     fun whenWidgetEnabledButNativeChatInputDisabledThenObserveNativeChatInputEmitsFalse() = runTest {
-        duckChatFeature.nativeInputField().setRawStoredState(State(enable = true))
         duckChatFeature.nativeChatInput().setRawStoredState(State(enable = false))
 
         testee.onPrivacyConfigDownloaded()
@@ -370,19 +398,7 @@ class RealDuckChatTest {
     }
 
     @Test
-    fun whenWidgetDisabledThenObserveNativeChatInputEmitsFalseEvenIfFlagEnabled() = runTest {
-        duckChatFeature.nativeInputField().setRawStoredState(State(enable = false))
-        duckChatFeature.nativeChatInput().setRawStoredState(State(enable = true))
-
-        testee.onPrivacyConfigDownloaded()
-        advanceUntilIdle()
-
-        assertFalse(testee.observeNativeChatInputEnabled().first())
-    }
-
-    @Test
     fun whenNativeChatInputAndContextualNativeInputEnabledThenObserveContextualNativeInputEmitsTrue() = runTest {
-        duckChatFeature.nativeInputField().setRawStoredState(State(enable = true))
         duckChatFeature.nativeChatInput().setRawStoredState(State(enable = true))
         duckChatFeature.contextualNativeInput().setRawStoredState(State(enable = true))
 
@@ -394,7 +410,6 @@ class RealDuckChatTest {
 
     @Test
     fun whenNativeChatInputEnabledButContextualNativeInputDisabledThenObserveContextualNativeInputEmitsFalse() = runTest {
-        duckChatFeature.nativeInputField().setRawStoredState(State(enable = true))
         duckChatFeature.nativeChatInput().setRawStoredState(State(enable = true))
         duckChatFeature.contextualNativeInput().setRawStoredState(State(enable = false))
 
@@ -406,7 +421,6 @@ class RealDuckChatTest {
 
     @Test
     fun whenContextualNativeInputEnabledButNativeChatInputDisabledThenObserveContextualNativeInputEmitsFalse() = runTest {
-        duckChatFeature.nativeInputField().setRawStoredState(State(enable = true))
         duckChatFeature.nativeChatInput().setRawStoredState(State(enable = false))
         duckChatFeature.contextualNativeInput().setRawStoredState(State(enable = true))
 
@@ -520,7 +534,6 @@ class RealDuckChatTest {
 
     @Test
     fun whenNativePromptEditingToggleEnabledAndNativeChatInputEnabledThenNativePromptEditingEnabled() = runTest {
-        duckChatFeature.nativeInputField().setRawStoredState(State(enable = true))
         duckChatFeature.nativeChatInput().setRawStoredState(State(enable = true))
         duckChatFeature.nativePromptEditing().setRawStoredState(State(enable = true))
 
@@ -532,7 +545,6 @@ class RealDuckChatTest {
 
     @Test
     fun whenNativeChatInputDisabledThenNativePromptEditingDisabled() = runTest {
-        duckChatFeature.nativeInputField().setRawStoredState(State(enable = false))
         duckChatFeature.nativeChatInput().setRawStoredState(State(enable = false))
         duckChatFeature.nativePromptEditing().setRawStoredState(State(enable = true))
 
@@ -648,12 +660,14 @@ class RealDuckChatTest {
             duckAiEnabled = true,
             inputScreenEnabled = true,
         )
+        verify(entryWideEvent).onEntry(DuckChatEntryPoint.ADDRESS_BAR_PROMPT, true, false)
     }
 
     @Test
     fun whenContextualPromptOpensFullscreenThenContextualEntryIsReportedExactlyOnce() = runTest {
         testee.openDuckChatWithAutoPrompt("contextual prompt", DuckChatEntryPoint.CONTEXTUAL_CHAT)
 
+        verify(entryWideEvent).onEntry(DuckChatEntryPoint.CONTEXTUAL_CHAT, true, true)
         verify(mockDuckChatPixels, times(1)).sendDuckChatEntryPixel(
             entryPoint = DuckChatEntryPoint.CONTEXTUAL_CHAT,
             opensNewTab = true,
@@ -672,16 +686,18 @@ class RealDuckChatTest {
         testee.openDuckChatWithAutoPrompt("!ai", DuckChatEntryPoint.DIRECT_URL)
         testee.openDuckChatWithAutoPrompt("!ai prompt", DuckChatEntryPoint.ADDRESS_BAR_PROMPT)
         testee.openDuckChatWithPrefill("prefill", DuckChatEntryPoint.DIRECT_URL)
-        testee.openVoiceDuckChat(DuckChatEntryPoint.VOICE)
+        testee.openVoiceDuckChat(DuckChatEntryPoint.DUCK_AI_NEW_CHAT)
 
         val entryPoints = argumentCaptor<DuckChatEntryPoint>()
         val hasPrompts = argumentCaptor<Boolean>()
+        val voiceChats = argumentCaptor<Boolean>()
         verify(mockDuckChatPixels, times(8)).sendDuckChatEntryPixel(
             entryPoint = entryPoints.capture(),
             opensNewTab = eq(true),
             hasPrompt = hasPrompts.capture(),
             duckAiEnabled = eq(true),
             inputScreenEnabled = eq(true),
+            voice = voiceChats.capture(),
         )
         assertEquals(
             listOf(
@@ -692,10 +708,42 @@ class RealDuckChatTest {
                 DuckChatEntryPoint.DIRECT_URL to false,
                 DuckChatEntryPoint.ADDRESS_BAR_PROMPT to true,
                 DuckChatEntryPoint.DIRECT_URL to false,
-                DuckChatEntryPoint.VOICE to false,
+                DuckChatEntryPoint.DUCK_AI_NEW_CHAT to false,
             ),
             entryPoints.allValues.zip(hasPrompts.allValues),
         )
+        assertEquals(listOf(false, false, false, false, false, false, false, true), voiceChats.allValues)
+        verify(entryWideEvent).onEntry(DuckChatEntryPoint.DUCK_AI_NEW_CHAT, false, true, true)
+    }
+
+    @Test
+    fun whenDictatedPromptOpensDuckAiThenBothEventsCarryVoiceAndPreserveSource() = runTest {
+        testee.openDuckChatWithAutoPrompt("dictated prompt", DuckChatEntryPoint.SYSTEM_SEARCH, voice = true)
+
+        verify(mockDuckChatPixels).sendDuckChatEntryPixel(
+            entryPoint = DuckChatEntryPoint.SYSTEM_SEARCH,
+            opensNewTab = true,
+            hasPrompt = true,
+            duckAiEnabled = true,
+            inputScreenEnabled = true,
+            voice = true,
+        )
+        verify(entryWideEvent).onEntry(DuckChatEntryPoint.SYSTEM_SEARCH, true, true, true)
+    }
+
+    @Test
+    fun whenDigitalAssistantStartsVoiceChatThenBothEventsPreserveSourceAndVoiceFlag() = runTest {
+        testee.openVoiceDuckChat(DuckChatEntryPoint.DIGITAL_ASSISTANT)
+
+        verify(mockDuckChatPixels).sendDuckChatEntryPixel(
+            entryPoint = DuckChatEntryPoint.DIGITAL_ASSISTANT,
+            opensNewTab = true,
+            hasPrompt = false,
+            duckAiEnabled = true,
+            inputScreenEnabled = true,
+            voice = true,
+        )
+        verify(entryWideEvent).onEntry(DuckChatEntryPoint.DIGITAL_ASSISTANT, false, true, true)
     }
 
     @Test
@@ -729,7 +777,7 @@ class RealDuckChatTest {
 
     @Test
     fun whenOpenVoiceDuckChatCalledThenOpenDuckChatWithVoiceModeUrl() = runTest {
-        testee.openVoiceDuckChat(DuckChatEntryPoint.VOICE)
+        testee.openVoiceDuckChat(DuckChatEntryPoint.DUCK_AI_NEW_CHAT)
 
         verify(mockBrowserNav).openDuckChat(
             mockContext,
@@ -744,7 +792,7 @@ class RealDuckChatTest {
         val thirtyMinutesAgo = System.currentTimeMillis() - (30 * 60 * 1000L)
         whenever(mockDuckChatFeatureRepository.lastSessionTimestamp()).thenReturn(thirtyMinutesAgo)
 
-        testee.openVoiceDuckChat(DuckChatEntryPoint.VOICE)
+        testee.openVoiceDuckChat(DuckChatEntryPoint.DUCK_AI_NEW_CHAT)
 
         verify(mockBrowserNav).openDuckChat(
             mockContext,
@@ -866,7 +914,6 @@ class RealDuckChatTest {
 
     @Test
     fun whenNativeInputEnabledAndAttributedToPickerThenUrlContainsOrigin() = runTest {
-        duckChatFeature.nativeInputField().setRawStoredState(State(enable = true))
         duckChatFeature.nativeChatInput().setRawStoredState(State(enable = true))
         testee.onPrivacyConfigDownloaded()
         coroutineRule.testScope.advanceUntilIdle()
@@ -882,7 +929,6 @@ class RealDuckChatTest {
 
     @Test
     fun whenNativeInputEnabledAndNotAttributedThenUrlHasNoOrigin() = runTest {
-        duckChatFeature.nativeInputField().setRawStoredState(State(enable = true))
         duckChatFeature.nativeChatInput().setRawStoredState(State(enable = true))
         testee.onPrivacyConfigDownloaded()
         coroutineRule.testScope.advanceUntilIdle()
@@ -895,18 +941,6 @@ class RealDuckChatTest {
 
     @Test
     fun whenNativeInputDisabledThenUrlHasNoOriginParam() = runTest {
-        duckChatFeature.nativeInputField().setRawStoredState(State(enable = false))
-        testee.onPrivacyConfigDownloaded()
-        coroutineRule.testScope.advanceUntilIdle()
-
-        val url = testee.getDuckChatUrl(query = "query", autoPrompt = true)
-
-        assertEquals("https://duck.ai/chat?q=query&prompt=1&duckai=5", url)
-    }
-
-    @Test
-    fun whenWidgetEnabledButNativeChatInputDisabledThenUrlHasNoNativeInputParam() = runTest {
-        duckChatFeature.nativeInputField().setRawStoredState(State(enable = true))
         duckChatFeature.nativeChatInput().setRawStoredState(State(enable = false))
         testee.onPrivacyConfigDownloaded()
         coroutineRule.testScope.advanceUntilIdle()
@@ -917,9 +951,8 @@ class RealDuckChatTest {
     }
 
     @Test
-    fun whenWidgetDisabledButNativeChatInputEnabledThenUrlHasNoNativeInputParam() = runTest {
-        duckChatFeature.nativeInputField().setRawStoredState(State(enable = false))
-        duckChatFeature.nativeChatInput().setRawStoredState(State(enable = true))
+    fun whenWidgetEnabledButNativeChatInputDisabledThenUrlHasNoNativeInputParam() = runTest {
+        duckChatFeature.nativeChatInput().setRawStoredState(State(enable = false))
         testee.onPrivacyConfigDownloaded()
         coroutineRule.testScope.advanceUntilIdle()
 
@@ -930,7 +963,6 @@ class RealDuckChatTest {
 
     @Test
     fun whenNativeInputEnabledAndOpenDuckChatThenUrlContainsNativeInputParam() = runTest {
-        duckChatFeature.nativeInputField().setRawStoredState(State(enable = true))
         duckChatFeature.nativeChatInput().setRawStoredState(State(enable = true))
         testee.onPrivacyConfigDownloaded()
         coroutineRule.testScope.advanceUntilIdle()
@@ -946,7 +978,6 @@ class RealDuckChatTest {
 
     @Test
     fun whenNativeInputEnabledAndOpenDuckChatWithQueryThenUrlContainsNativeInputParam() = runTest {
-        duckChatFeature.nativeInputField().setRawStoredState(State(enable = true))
         duckChatFeature.nativeChatInput().setRawStoredState(State(enable = true))
         testee.onPrivacyConfigDownloaded()
         coroutineRule.testScope.advanceUntilIdle()
@@ -962,12 +993,11 @@ class RealDuckChatTest {
 
     @Test
     fun whenNativeInputEnabledAndOpenVoiceDuckChatThenUrlContainsNativeInputParam() = runTest {
-        duckChatFeature.nativeInputField().setRawStoredState(State(enable = true))
         duckChatFeature.nativeChatInput().setRawStoredState(State(enable = true))
         testee.onPrivacyConfigDownloaded()
         coroutineRule.testScope.advanceUntilIdle()
 
-        testee.openVoiceDuckChat(DuckChatEntryPoint.VOICE)
+        testee.openVoiceDuckChat(DuckChatEntryPoint.DUCK_AI_NEW_CHAT)
 
         verify(mockBrowserNav).openDuckChat(
             mockContext,
@@ -1241,31 +1271,6 @@ class RealDuckChatTest {
     }
 
     @Test
-    fun whenUpdateChatStateThenChatStateUpdated() = runTest {
-        assertEquals(ChatState.HIDE, testee.chatState.value)
-
-        val newState = ChatState.LOADING
-        testee.updateChatState(newState)
-
-        assertEquals(newState, testee.chatState.value)
-    }
-
-    @Test
-    fun whenUpdateChatStateThenFlowEmitsInitialAndNewState() = runTest {
-        val emissions = mutableListOf<ChatState>()
-        val collectJob = launch(start = CoroutineStart.UNDISPATCHED) {
-            testee.chatState
-                .take(2)
-                .toList(emissions)
-        }
-        testee.updateChatState(ChatState.READY)
-        advanceUntilIdle()
-
-        assertEquals(listOf(ChatState.HIDE, ChatState.READY), emissions)
-        collectJob.cancel()
-    }
-
-    @Test
     fun whenImageUploadFeatureDisabledThenDisableImageUpload() = runTest {
         imageUploadFeature.self().setRawStoredState(State(enable = false))
 
@@ -1319,38 +1324,6 @@ class RealDuckChatTest {
         testee.setCosmeticInputScreenUserSetting(false)
 
         verify(mockDuckChatFeatureRepository).setCosmeticInputScreenUserSetting(false)
-    }
-
-    @Test
-    fun `input screen feature - when enabled then emit enabled`() = runTest {
-        assertTrue(testee.showInputScreen.value)
-    }
-
-    @Test
-    fun `input screen feature - when native input enabled then emit disabled`() = runTest {
-        duckChatFeature.nativeInputField().setRawStoredState(State(enable = true))
-
-        testee.onPrivacyConfigDownloaded()
-
-        assertFalse(testee.showInputScreen.value)
-    }
-
-    @Test
-    fun `input screen feature - when global feature flag disabled then emit disabled`() = runTest {
-        duckChatFeature.self().setRawStoredState(State(false))
-
-        testee.onPrivacyConfigDownloaded()
-
-        assertFalse(testee.showInputScreen.value)
-    }
-
-    @Test
-    fun `input screen feature - when input screen feature flag disabled then emit disabled`() = runTest {
-        duckChatFeature.duckAiInputScreen().setRawStoredState(State(false))
-
-        testee.onPrivacyConfigDownloaded()
-
-        assertFalse(testee.showInputScreen.value)
     }
 
     @Test
@@ -1455,7 +1428,6 @@ class RealDuckChatTest {
 
     @Test
     fun `when native input enabled and get duck chat url with query then url contains native input param`() = runTest {
-        duckChatFeature.nativeInputField().setRawStoredState(State(enable = true))
         duckChatFeature.nativeChatInput().setRawStoredState(State(enable = true))
         testee.onPrivacyConfigDownloaded()
         coroutineRule.testScope.advanceUntilIdle()
@@ -1467,7 +1439,6 @@ class RealDuckChatTest {
 
     @Test
     fun `when native input enabled and get duck chat url with autoprompt then url contains native input param`() = runTest {
-        duckChatFeature.nativeInputField().setRawStoredState(State(enable = true))
         duckChatFeature.nativeChatInput().setRawStoredState(State(enable = true))
         testee.onPrivacyConfigDownloaded()
         coroutineRule.testScope.advanceUntilIdle()
@@ -1479,7 +1450,6 @@ class RealDuckChatTest {
 
     @Test
     fun `when native input enabled and get duck chat url with empty query then url contains native input param`() = runTest {
-        duckChatFeature.nativeInputField().setRawStoredState(State(enable = true))
         duckChatFeature.nativeChatInput().setRawStoredState(State(enable = true))
         testee.onPrivacyConfigDownloaded()
         coroutineRule.testScope.advanceUntilIdle()
@@ -1491,7 +1461,7 @@ class RealDuckChatTest {
 
     @Test
     fun `when native input disabled and build chat url then url contains chatID without native input param`() = runTest {
-        duckChatFeature.nativeInputField().setRawStoredState(State(enable = false))
+        duckChatFeature.nativeChatInput().setRawStoredState(State(enable = false))
         testee.onPrivacyConfigDownloaded()
         coroutineRule.testScope.advanceUntilIdle()
 
@@ -1502,7 +1472,6 @@ class RealDuckChatTest {
 
     @Test
     fun `when native input enabled and build chat url then url contains both chatID and native input param`() = runTest {
-        duckChatFeature.nativeInputField().setRawStoredState(State(enable = true))
         duckChatFeature.nativeChatInput().setRawStoredState(State(enable = true))
         testee.onPrivacyConfigDownloaded()
         coroutineRule.testScope.advanceUntilIdle()
@@ -1565,6 +1534,45 @@ class RealDuckChatTest {
     }
 
     @Test
+    fun `when contextual mode and text selection action enabled, then showTextSelectionAction emits true`() = runTest {
+        duckChatFeature.contextualMode().setRawStoredState(State(enable = true))
+        duckChatFeature.duckAiTextSelectionAction().setRawStoredState(State(enable = true))
+        duckChatFeature.nativeChatInput().setRawStoredState(State(enable = true))
+        duckChatFeature.contextualNativeInput().setRawStoredState(State(enable = true))
+        testee.onPrivacyConfigDownloaded()
+
+        assertTrue(testee.showTextSelectionAction.value)
+    }
+
+    @Test
+    fun `when text selection action disabled, then showTextSelectionAction emits false`() = runTest {
+        duckChatFeature.contextualMode().setRawStoredState(State(enable = true))
+        duckChatFeature.duckAiTextSelectionAction().setRawStoredState(State(enable = false))
+        testee.onPrivacyConfigDownloaded()
+
+        assertFalse(testee.showTextSelectionAction.value)
+    }
+
+    @Test
+    fun `when contextual native input disabled, then showTextSelectionAction emits false`() = runTest {
+        duckChatFeature.contextualMode().setRawStoredState(State(enable = true))
+        duckChatFeature.duckAiTextSelectionAction().setRawStoredState(State(enable = true))
+        duckChatFeature.contextualNativeInput().setRawStoredState(State(enable = false))
+        testee.onPrivacyConfigDownloaded()
+
+        assertFalse(testee.showTextSelectionAction.value)
+    }
+
+    @Test
+    fun `when contextual mode disabled, then showTextSelectionAction emits false`() = runTest {
+        duckChatFeature.contextualMode().setRawStoredState(State(enable = false))
+        duckChatFeature.duckAiTextSelectionAction().setRawStoredState(State(enable = true))
+        testee.onPrivacyConfigDownloaded()
+
+        assertFalse(testee.showTextSelectionAction.value)
+    }
+
+    @Test
     fun `when contextual mode enabled, isDuckChatContextualModeEnabled returns true`() = runTest {
         duckChatFeature.contextualMode().setRawStoredState(State(enable = true))
         duckChatFeature.contextualModeKillSwitch().setRawStoredState(State(enable = true))
@@ -1610,9 +1618,8 @@ class RealDuckChatTest {
     }
 
     @Test
-    fun `when all chats menu item enabled and sheet redesign enabled, isContextualMenuAllChatsEnabled returns true`() = runTest {
+    fun `when all chats menu item enabled and contextual mode enabled, isContextualMenuAllChatsEnabled returns true`() = runTest {
         duckChatFeature.contextualMode().setRawStoredState(State(enable = true))
-        duckChatFeature.contextualSheetRedesign().setRawStoredState(State(enable = true))
         duckChatFeature.contextualMenuAllChats().setRawStoredState(State(enable = true))
         testee.onPrivacyConfigDownloaded()
 
@@ -1622,7 +1629,6 @@ class RealDuckChatTest {
     @Test
     fun `when all chats menu item disabled, isContextualMenuAllChatsEnabled returns false`() = runTest {
         duckChatFeature.contextualMode().setRawStoredState(State(enable = true))
-        duckChatFeature.contextualSheetRedesign().setRawStoredState(State(enable = true))
         duckChatFeature.contextualMenuAllChats().setRawStoredState(State(enable = false))
         testee.onPrivacyConfigDownloaded()
 
@@ -1630,9 +1636,8 @@ class RealDuckChatTest {
     }
 
     @Test
-    fun `when all chats menu item enabled and sheet redesign disabled, isContextualMenuAllChatsEnabled returns false`() = runTest {
-        duckChatFeature.contextualMode().setRawStoredState(State(enable = true))
-        duckChatFeature.contextualSheetRedesign().setRawStoredState(State(enable = false))
+    fun `when all chats menu item enabled and contextual mode disabled, isContextualMenuAllChatsEnabled returns false`() = runTest {
+        duckChatFeature.contextualMode().setRawStoredState(State(enable = false))
         duckChatFeature.contextualMenuAllChats().setRawStoredState(State(enable = true))
         testee.onPrivacyConfigDownloaded()
 
@@ -1991,7 +1996,7 @@ class RealDuckChatTest {
         coroutineRule.testScope.advanceUntilIdle()
 
         verify(mockDuckAiModelManager, never()).selectModel(any())
-        verify(mockBrowserNav).openDuckChat(any(), any(), any(), forceImageGeneration = eq(true))
+        verify(mockBrowserNav).openDuckChat(any(), any(), any(), eq(true), any(), anyOrNull())
         verify(mockContext).startActivity(mockIntent)
     }
 
@@ -2007,7 +2012,7 @@ class RealDuckChatTest {
         coroutineRule.testScope.advanceUntilIdle()
 
         verify(mockDuckAiModelManager).selectModel(capable)
-        verify(mockBrowserNav).openDuckChat(any(), any(), any(), forceImageGeneration = eq(true))
+        verify(mockBrowserNav).openDuckChat(any(), any(), any(), eq(true), any(), anyOrNull())
         verify(mockContext).startActivity(mockIntent)
     }
 
@@ -2023,7 +2028,7 @@ class RealDuckChatTest {
         coroutineRule.testScope.advanceUntilIdle()
 
         verify(mockDuckAiModelManager, never()).selectModel(any())
-        verify(mockBrowserNav).openDuckChat(any(), any(), any(), forceImageGeneration = eq(false))
+        verify(mockBrowserNav).openDuckChat(any(), any(), any(), eq(false), any(), anyOrNull())
         verify(mockContext).startActivity(mockIntent)
     }
 

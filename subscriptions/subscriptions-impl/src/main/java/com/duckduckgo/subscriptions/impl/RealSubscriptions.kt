@@ -21,8 +21,8 @@ import android.content.SharedPreferences
 import android.net.Uri
 import androidx.core.content.edit
 import androidx.core.net.toUri
-import com.duckduckgo.anvil.annotations.ContributesRemoteFeature
 import com.duckduckgo.app.di.AppCoroutineScope
+import com.duckduckgo.codegen.annotations.ContributesRemoteFeature
 import com.duckduckgo.common.utils.DispatcherProvider
 import com.duckduckgo.common.utils.extensions.toTldPlusOne
 import com.duckduckgo.common.utils.replaceQueryParameters
@@ -32,6 +32,7 @@ import com.duckduckgo.feature.toggles.api.RemoteFeatureStoreNamed
 import com.duckduckgo.feature.toggles.api.Toggle
 import com.duckduckgo.feature.toggles.api.Toggle.DefaultFeatureValue
 import com.duckduckgo.feature.toggles.api.Toggle.State
+import com.duckduckgo.feature.toggles.api.Toggle.State.CohortName
 import com.duckduckgo.navigation.api.GlobalActivityStarter
 import com.duckduckgo.subscriptions.api.Product
 import com.duckduckgo.subscriptions.api.Product.DuckAiPlus
@@ -48,12 +49,11 @@ import com.duckduckgo.subscriptions.impl.internal.SubscriptionsUrlProvider
 import com.duckduckgo.subscriptions.impl.pixels.SubscriptionPixelSender
 import com.duckduckgo.subscriptions.impl.repository.isActiveOrWaiting
 import com.duckduckgo.subscriptions.impl.ui.SubscriptionsWebViewActivityWithParams
-import com.squareup.anvil.annotations.ContributesBinding
 import com.squareup.moshi.JsonAdapter
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
-import dagger.Lazy
-import dagger.SingleInstanceIn
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -85,7 +85,7 @@ class RealSubscriptions @Inject constructor(
     override fun getEntitlementStatus(): Flow<List<Product>> {
         return subscriptionsManager.entitlements.map { list ->
             withContext(dispatcherProvider.io()) {
-                if (subscriptionsFeature.get().duckAiPlus().isEnabled().not()) {
+                if (subscriptionsFeature.value.duckAiPlus().isEnabled().not()) {
                     list.filterNot { entitlement -> entitlement == DuckAiPlus }
                 } else {
                     list
@@ -99,7 +99,7 @@ class RealSubscriptions @Inject constructor(
         val isActive = subscriptionsManager.subscriptionStatus().isActiveOrWaiting()
         val isEligible = subscriptionsManager.getSubscriptionOffer().isNotEmpty()
 
-        if (!subscriptionsFeature.get().allowPurchase().isEnabled()) {
+        if (!subscriptionsFeature.value.allowPurchase().isEnabled()) {
             return isActive
         }
 
@@ -115,17 +115,14 @@ class RealSubscriptions @Inject constructor(
     }
 
     override suspend fun getAvailableProducts(): Set<Product> {
-        return subscriptionsManager.getFeatures()
-            .mapNotNull { feature -> Product.entries.firstOrNull { it.value == feature } }
-            .let {
-                withContext(dispatcherProvider.io()) {
-                    if (subscriptionsFeature.get().duckAiPlus().isEnabled().not()) {
-                        it.filterNot { feature -> feature == DuckAiPlus }
-                    } else {
-                        it
-                    }
-                }
-            }.toSet()
+        return toEnabledProducts(subscriptionsManager.getFeatures())
+    }
+
+    override suspend fun getPurchasableProducts(): Set<Product> {
+        val offeredFeatures = subscriptionsManager.getSubscriptionOffer()
+            .flatMap { offer -> offer.entitlements }
+            .map { entitlement -> entitlement.product }
+        return toEnabledProducts(offeredFeatures)
     }
 
     override fun launchSubscription(context: Context, uri: Uri?) {
@@ -164,9 +161,9 @@ class RealSubscriptions @Inject constructor(
     }
 
     private fun optimizedPaywallFeaturePage(uri: Uri): String? {
-        if (!subscriptionsFeature.get().performanceOptimizedPaywalls().isEnabled()) return null
+        if (!subscriptionsFeature.value.performanceOptimizedPaywalls().isEnabled()) return null
         val path = uri.path ?: return null
-        return paywallPathProvider.get().getFeaturePage(path)
+        return paywallPathProvider.value.getFeaturePage(path)
     }
 
     override suspend fun isFreeTrialEligible(): Boolean {
@@ -175,6 +172,24 @@ class RealSubscriptions @Inject constructor(
 
     override fun getEntitlements(): Flow<Set<Entitlement>> {
         return subscriptionsManager.entitlementSet
+    }
+
+    override suspend fun getCurrentEntitlements(): Set<Entitlement> {
+        return subscriptionsManager.getCurrentEntitlements()
+    }
+
+    private suspend fun toEnabledProducts(features: Collection<String>): Set<Product> {
+        return features
+            .mapNotNull { feature -> Product.entries.firstOrNull { it.value == feature } }
+            .let {
+                withContext(dispatcherProvider.io()) {
+                    if (subscriptionsFeature.value.duckAiPlus().isEnabled().not()) {
+                        it.filterNot { feature -> feature == DuckAiPlus }
+                    } else {
+                        it
+                    }
+                }
+            }.toSet()
     }
 
     private fun buildSubscriptionUrl(uri: Uri?): String {
@@ -221,9 +236,11 @@ class RealSubscriptions @Inject constructor(
     }
 }
 
+const val PRIVACY_PRO_FEATURE_NAME = "privacyPro"
+
 @ContributesRemoteFeature(
     scope = AppScope::class,
-    featureName = "privacyPro",
+    featureName = PRIVACY_PRO_FEATURE_NAME,
     toggleStore = SubscriptionsFeatureStore::class,
 )
 interface SubscriptionsFeature {
@@ -274,14 +291,17 @@ interface SubscriptionsFeature {
     fun sendAuthTokenRefreshWideEvent(): Toggle
 
     /**
-     * Kill switch for serializing auth token refresh with a cross-process lock.
-     * When disabled, concurrent refreshes are possible (previous behavior).
+     * When enabled, refreshAccessToken(force = false) returns the stored access token without
+     * rotating if that token is still usable. When disabled, every call rotates (previous behaviour).
      */
-    @Toggle.DefaultValue(defaultValue = DefaultFeatureValue.INTERNAL)
-    fun serializeTokenRefresh(): Toggle
+    @Toggle.DefaultValue(DefaultFeatureValue.TRUE)
+    fun skipValidAccessTokenRefresh(): Toggle
 
     @Toggle.DefaultValue(defaultValue = DefaultFeatureValue.TRUE)
     fun sendSubscriptionSwitchWideEvent(): Toggle
+
+    @Toggle.DefaultValue(defaultValue = DefaultFeatureValue.TRUE)
+    fun sendSubscriptionUndoCancellationWideEvent(): Toggle
 
     @Toggle.DefaultValue(defaultValue = DefaultFeatureValue.TRUE)
     fun sendSubscriptionRestoreWideEvent(): Toggle
@@ -329,19 +349,19 @@ interface SubscriptionsFeature {
      * When enabled, a local reminder notification can be scheduled by the subscription page
      * to fire ahead of the subscription's expiry/renewal date.
      */
-    @Toggle.DefaultValue(defaultValue = DefaultFeatureValue.FALSE)
+    @Toggle.DefaultValue(defaultValue = DefaultFeatureValue.TRUE)
     fun subscriptionExpirationReminderNotification(): Toggle
 
     /**
      * Kill switch for `getUserSettings` JS message
      */
-    @Toggle.DefaultValue(defaultValue = DefaultFeatureValue.FALSE)
+    @Toggle.DefaultValue(defaultValue = DefaultFeatureValue.TRUE)
     fun userSettingsMessaging(): Toggle
 
     /**
      * Kill switch for the `requestNotificationsPermission` JS message
      */
-    @Toggle.DefaultValue(defaultValue = DefaultFeatureValue.FALSE)
+    @Toggle.DefaultValue(defaultValue = DefaultFeatureValue.TRUE)
     fun notificationsPermissionMessaging(): Toggle
 
     /**
@@ -361,17 +381,69 @@ interface SubscriptionsFeature {
     fun schedulePaywallNotSeenPixels(): Toggle
 
     /**
-     * When enabled, showing a native subscription onboarding purchase
-     * instead of redirecting the FE to /welcome.
-     *
-     * TODO: Change for experiment framework
+     * Experiment for free-trial purchases
      */
     @Toggle.DefaultValue(DefaultFeatureValue.FALSE)
-    fun onboardingSubscriptionExperiment(): Toggle
+    fun subscriptionOnboardingFreeTrialsOct2026(): Toggle
+
+    /**
+     * Experiment for paid (non-free-trial) purchases
+     */
+    @Toggle.DefaultValue(DefaultFeatureValue.FALSE)
+    fun subscriptionOnboardingPaidSubsOct2026(): Toggle
+
+    enum class SubscriptionOnboardingCohorts(override val cohortName: String) : CohortName {
+        CONTROL("control"),
+        TREATMENT("treatment"),
+    }
+
+    /**
+     * Controls the experiment attribution sent with purchase confirmation.
+     * When enabled, sends every active subscription experiment enrollment.
+     * When disabled, sends only the single legacy assignment.
+     */
+    @Toggle.DefaultValue(DefaultFeatureValue.INTERNAL)
+    fun subscriptionConcurrentExperiments(): Toggle
+
+    /**
+     * Kill-switch for checking subscription page messages against the committed back/forward entry as well as the
+     * WebView url.
+     */
+    @Toggle.DefaultValue(DefaultFeatureValue.TRUE)
+    fun bridgeOriginCheck(): Toggle
+
+    /**
+     * When enabled, eligible Stripe subscribers can withdraw from their subscription
+     */
+    @Toggle.DefaultValue(DefaultFeatureValue.INTERNAL)
+    fun subscriptionWithdrawal(): Toggle
+
+    /**
+     * When enabled, Stripe subscribers see Stripe products on the plans page and plan changes are redirected to Stripe
+     */
+    @Toggle.DefaultValue(DefaultFeatureValue.TRUE)
+    fun stripeTierOptions(): Toggle
+
+    /**
+     * When enabled, Stripe products are fetched for the subscription's country
+     */
+    @Toggle.DefaultValue(DefaultFeatureValue.INTERNAL)
+    fun stripeTierOptionsByCountry(): Toggle
+
+    /**
+     * When enabled, Play subscribers see an option to undo a cancellation
+     */
+    @Toggle.DefaultValue(DefaultFeatureValue.TRUE)
+    fun undoSubscriptionCancellation(): Toggle
+
+    enum class PerformanceOptimizedPaywallsCohorts(override val cohortName: String) : CohortName {
+        CONTROL("control"),
+        TREATMENT("treatment"),
+    }
 }
 
 @ContributesBinding(AppScope::class)
-@SingleInstanceIn(AppScope::class)
+@SingleIn(AppScope::class)
 @RemoteFeatureStoreNamed(SubscriptionsFeature::class)
 class SubscriptionsFeatureStore @Inject constructor(
     @AppCoroutineScope private val coroutineScope: CoroutineScope,

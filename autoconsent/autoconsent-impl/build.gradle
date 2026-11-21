@@ -16,8 +16,7 @@
 
 plugins {
     id 'com.android.library'
-    id 'kotlin-android'
-    id 'com.squareup.anvil'
+    id 'dev.zacsweers.metro'
     id 'com.google.devtools.ksp'
 }
 
@@ -29,14 +28,11 @@ android {
         baseline file("lint-baseline.xml")
         abortOnError = !project.hasProperty("abortOnError") || project.property("abortOnError") != "false"
     }
-    compileOptions {
-        coreLibraryDesugaringEnabled = true
-    }
 }
 
 dependencies {
-    ksp project(':anvil-ksp')
-    implementation project(path: ':anvil-annotations')
+    ksp project(':codegen-ksp')
+    implementation project(path: ':codegen-annotations')
 
     implementation project(path: ':di')
     implementation project(path: ':common-utils')
@@ -51,6 +47,7 @@ dependencies {
     implementation project(path: ':browser-api')
     implementation project(path: ':navigation-api')
     implementation project(path: ':prompts-coordinator-api')
+    implementation project(path: ':next-steps-api')
     implementation project(path: ':settings-api') // temporary until we release new settings
     implementation project(path: ':data-store-api')
 
@@ -66,7 +63,6 @@ dependencies {
     }
 
     implementation Square.retrofit2.converter.moshi
-    implementation Google.dagger
     implementation AndroidX.core.ktx
     implementation AndroidX.lifecycle.viewModelKtx
     implementation AndroidX.lifecycle.runtime.ktx
@@ -91,8 +87,6 @@ dependencies {
     testImplementation project(path: ':common-test')
     testImplementation project(path: ':feature-toggles-test')
     testImplementation AndroidX.room.testing
-
-    coreLibraryDesugaring Android.tools.desugarJdkLibs
 }
 
 android {
@@ -105,9 +99,6 @@ android {
                 }
             }
         }
-    }
-    anvil {
-        generateDaggerFactories = true // default is false
     }
     testOptions {
         unitTests {

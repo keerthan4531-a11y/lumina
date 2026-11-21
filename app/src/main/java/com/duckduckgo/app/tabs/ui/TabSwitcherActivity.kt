@@ -20,6 +20,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.Gravity
@@ -50,8 +51,6 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.RecyclerView.OnScrollListener
 import androidx.transition.Fade
 import androidx.transition.TransitionManager
-import com.duckduckgo.anvil.annotations.ContributeToActivityStarter
-import com.duckduckgo.anvil.annotations.InjectWith
 import com.duckduckgo.app.browser.R
 import com.duckduckgo.app.browser.api.OmnibarRepository
 import com.duckduckgo.app.browser.databinding.ActivityTabSwitcherBinding
@@ -61,6 +60,9 @@ import com.duckduckgo.app.browser.navigation.bar.view.BrowserNavigationBarObserv
 import com.duckduckgo.app.browser.navigation.bar.view.BrowserNavigationBarView
 import com.duckduckgo.app.browser.omnibar.OmnibarType
 import com.duckduckgo.app.browser.tabpreview.WebViewPreviewPersister
+import com.duckduckgo.app.browser.tabs.transition.NewTabTransitionConfigProvider
+import com.duckduckgo.app.browser.tabs.transition.PendingNewTabTransitions
+import com.duckduckgo.app.browser.tabs.transition.capturePicture
 import com.duckduckgo.app.pixels.BrowserModeSwitchSource
 import com.duckduckgo.app.settings.SettingsActivity
 import com.duckduckgo.app.settings.db.SettingsDataStore
@@ -86,6 +88,8 @@ import com.duckduckgo.app.tabs.ui.TabSwitcherViewModel.ViewState.Mode.Selection
 import com.duckduckgo.browser.api.ui.BrowserScreens.TabSwitcherScreenNoParams
 import com.duckduckgo.browser.api.ui.BrowserScreens.TabSwitcherScreenWithParams
 import com.duckduckgo.browsermode.api.BrowserMode
+import com.duckduckgo.codegen.annotations.ContributeToActivityStarter
+import com.duckduckgo.codegen.annotations.InjectWith
 import com.duckduckgo.common.ui.DuckDuckGoActivity
 import com.duckduckgo.common.ui.menu.PopupMenu
 import com.duckduckgo.common.ui.view.button.ButtonType
@@ -101,17 +105,19 @@ import com.duckduckgo.common.ui.view.show
 import com.duckduckgo.common.ui.view.toPx
 import com.duckduckgo.common.ui.viewbinding.viewBinding
 import com.duckduckgo.common.utils.DispatcherProvider
-import com.duckduckgo.common.utils.edgetoedge.EdgeToEdgeBucket
 import com.duckduckgo.common.utils.edgetoedge.EdgeToEdgeHandler
-import com.duckduckgo.common.utils.edgetoedge.EdgeToEdgeProvider
 import com.duckduckgo.dataclearing.api.fire.FireDialogProvider
 import com.duckduckgo.dataclearing.api.fire.FireDialogProvider.FireDialogOrigin.TabSwitcher
 import com.duckduckgo.di.scopes.ActivityScope
 import com.duckduckgo.downloads.api.DownloadsScreens.DownloadsScreenNoParams
+import com.duckduckgo.duckchat.api.DuckAiChatsMenu
+import com.duckduckgo.duckchat.api.DuckChatHistorySource
+import com.duckduckgo.duckchat.api.tabswitcher.DuckAiTabGridItemRenderer
 import com.duckduckgo.navigation.api.GlobalActivityStarter
 import com.duckduckgo.navigation.api.getActivityParams
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import logcat.LogPriority.WARN
@@ -154,6 +160,9 @@ class TabSwitcherActivity :
     lateinit var addressDisplayFormatter: com.duckduckgo.app.browser.AddressDisplayFormatter
 
     @Inject
+    lateinit var duckAiTabGridItemRenderer: DuckAiTabGridItemRenderer
+
+    @Inject
     lateinit var urlDisplayRepository: com.duckduckgo.app.browser.urldisplay.UrlDisplayRepository
 
     @Inject
@@ -169,13 +178,19 @@ class TabSwitcherActivity :
         get() = currentBrowserMode == BrowserMode.FIRE
 
     @Inject
-    lateinit var edgeToEdgeProvider: EdgeToEdgeProvider
-
-    @Inject
     lateinit var edgeToEdgeHandler: EdgeToEdgeHandler
 
     @Inject
     lateinit var globalActivityStarter: GlobalActivityStarter
+
+    @Inject
+    lateinit var duckAiChatsMenu: Lazy<DuckAiChatsMenu>
+
+    @Inject
+    lateinit var newTabTransitionConfigProvider: NewTabTransitionConfigProvider
+
+    @Inject
+    lateinit var pendingNewTabTransitions: PendingNewTabTransitions
 
     private val viewModel: TabSwitcherViewModel by bindViewModel()
 
@@ -188,6 +203,7 @@ class TabSwitcherActivity :
             dispatchers = dispatchers,
             trackerCountAnimator = trackerCountAnimator,
             addressDisplayFormatter = addressDisplayFormatter,
+            duckAiTabGridItemRenderer = duckAiTabGridItemRenderer,
         )
     }
 
@@ -265,6 +281,10 @@ class TabSwitcherActivity :
 
     private var finishingAfterModeSwitch = false
 
+    private val newTabTransition by lazy {
+        TabSwitcherNewTabTransition(lifecycleScope, pendingNewTabTransitions) { lifecycleScope.async { window.capturePicture() } }
+    }
+
     private var lastSnackbar: DefaultSnackbar? = null
 
     private val binding: ActivityTabSwitcherBinding by viewBinding()
@@ -296,15 +316,12 @@ class TabSwitcherActivity :
 
         if (switchToRequestedModeIfNeeded(savedInstanceState)) return
 
-        val edgeToEdgeEnabled = edgeToEdgeProvider.isEnabled(EdgeToEdgeBucket.BROWSER)
-        if (edgeToEdgeEnabled) {
-            val barStyle = if (isDarkThemeEnabled()) {
-                SystemBarStyle.dark(Color.TRANSPARENT)
-            } else {
-                SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-            }
-            enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+        val barStyle = if (isDarkThemeEnabled()) {
+            SystemBarStyle.dark(Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         }
+        enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
 
         setContentView(binding.root)
 
@@ -329,9 +346,7 @@ class TabSwitcherActivity :
         configureNavigationBar()
         configureFireTabsEmptyState()
 
-        if (edgeToEdgeEnabled) {
-            configureEdgeToEdgeInsets()
-        }
+        configureEdgeToEdgeInsets()
 
         configureObservers()
         observeBrowserModeChanges()
@@ -388,6 +403,7 @@ class TabSwitcherActivity :
 
     override fun onResume() {
         super.onResume()
+        lifecycleScope.launch { newTabTransition.enabled = newTabTransitionConfigProvider.enabledConfig() != null }
 
         // Bail when onCreate aborted before wiring up views to recreate into the launch-requested mode.
         if (!::tabsRecycler.isInitialized) return
@@ -437,7 +453,7 @@ class TabSwitcherActivity :
                     }
 
                     override fun onNewTabButtonClicked() {
-                        viewModel.onNewTabRequested()
+                        viewModel.onNewTabRequested(newTabRequestId = newTabTransition.onNewTabTap())
                     }
 
                     override fun onFireButtonClicked() {
@@ -908,9 +924,16 @@ class TabSwitcherActivity :
     private fun processCommand(command: Command) {
         when (command) {
             Close -> {
+                newTabTransition.onClose()
+                finishAfterTransition()
+            }
+            is Command.CloseAndSelectTab -> {
+                newTabTransition.onClose()
+                setResult(RESULT_OK, Intent().putExtra(EXTRA_KEY_SELECTED_TAB_ID, command.tabId))
                 finishAfterTransition()
             }
             is CloseAndShowUndoMessage -> {
+                newTabTransition.onClose()
                 skipTabPurge = true
                 setResult(
                     RESULT_OK,
@@ -932,10 +955,47 @@ class TabSwitcherActivity :
             Command.ShowFireBottomSheet -> onFireButtonClicked()
             Command.DismissSnackbar -> lastSnackbar?.dismiss()
             Command.SwitchToRegularModeAndClose -> {
+                newTabTransition.onClose()
                 finishingAfterModeSwitch = true
                 viewModel.onBrowserModeToggled(BrowserMode.REGULAR, BrowserModeSwitchSource.TAB_SWITCHER_EXIT)
                 finishAfterTransition()
             }
+            Command.ShowDuckAiChatsMenu -> showDuckAiChatsMenu()
+            is Command.CloseToNewTab -> newTabTransition.closeToNewTab(command.requestId, command.tabId, command.motion) { animated ->
+                if (animated) finishWithoutAnimation() else finishAfterTransition()
+            }
+        }
+    }
+
+    private fun finishWithoutAnimation() {
+        if (Build.VERSION.SDK_INT >= 34) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+            finish()
+        } else {
+            finish()
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
+    }
+
+    private fun showDuckAiChatsMenu() {
+        lifecycleScope.launch {
+            duckAiChatsMenu.value.show(
+                anchorView = findViewById(R.id.duckAIToolbarButton),
+                options = DuckAiChatsMenu.Options(
+                    chatHistorySource = DuckChatHistorySource.TAB_SWITCHER,
+                    menuStyle = DuckAiChatsMenu.ChatsMenuStyle.COMPACT,
+                ),
+                listener = object : DuckAiChatsMenu.Listener {
+                    override fun onNewChatSelected() {
+                        viewModel.onDuckAiNewChatSelected(newTabRequestId = newTabTransition.onNewTabTap())
+                    }
+
+                    override fun onChatSelected(chatUrl: String) {
+                        viewModel.onDuckAiChatSelected(chatUrl, newTabRequestId = newTabTransition.onNewTabTap())
+                    }
+                },
+            )
         }
     }
 
@@ -969,6 +1029,12 @@ class TabSwitcherActivity :
             navigationBar = binding.navigationBar,
         )
 
+        if (viewState.isDuckAiChatsMenuEnabled) {
+            menu.findItem(R.id.duckAIToolbarButton).setIcon(CommonR.drawable.ic_chats_24)
+            // Creating the menu starts loading recent chats, so the popup opens without waiting on the read.
+            duckAiChatsMenu.value
+        }
+
         menu.findItem(R.id.newTabToolbarButton).setTitle(
             when (currentBrowserMode) {
                 BrowserMode.FIRE -> R.string.fireTabsNewTabButton
@@ -1001,7 +1067,10 @@ class TabSwitcherActivity :
             R.id.fireToolbarButton -> viewModel.onFireButtonTapped()
             R.id.popupMenuToolbarButton -> showPopupMenu(item.itemId)
             R.id.newTabToolbarButton -> onNewTabRequested(fromOverflowMenu = false)
-            R.id.duckAIToolbarButton -> viewModel.onDuckAIButtonClicked()
+            R.id.duckAIToolbarButton -> {
+                val chatsMenuEnabled = viewModel.viewState.value.isDuckAiChatsMenuEnabled
+                viewModel.onDuckAIButtonClicked(newTabRequestId = newTabTransition.onDuckAiButtonTap(chatsMenuEnabled))
+            }
             android.R.id.home -> {
                 viewModel.onUpButtonPressed()
                 return true
@@ -1034,10 +1103,11 @@ class TabSwitcherActivity :
     }
 
     override fun onNewTabRequested(fromOverflowMenu: Boolean) {
+        val newTabRequestId = newTabTransition.onNewTabTap()
         // clear observers early to stop view updates
         removeObservers()
 
-        viewModel.onNewTabRequested(fromOverflowMenu)
+        viewModel.onNewTabRequested(fromOverflowMenu, newTabRequestId)
     }
 
     override fun onTabSelected(tabId: String) {
@@ -1293,6 +1363,7 @@ class TabSwitcherActivity :
         fun intent(context: Context): Intent = Intent(context, TabSwitcherActivity::class.java)
 
         const val EXTRA_KEY_DELETED_TAB_IDS = "deletedTabIds"
+        const val EXTRA_KEY_SELECTED_TAB_ID = "selectedTabId"
         const val EXTRA_KEY_DUCK_AI_URL = "duckAIUrl"
 
         private const val TAB_GRID_COLUMN_WIDTH_DP = 180

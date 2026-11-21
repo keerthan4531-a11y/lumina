@@ -32,6 +32,7 @@ import com.duckduckgo.pir.impl.pixels.PirPixelSender
 import com.duckduckgo.pir.impl.service.DbpService
 import com.duckduckgo.pir.impl.service.DbpService.PirEmailConfirmationDataRequest
 import com.duckduckgo.pir.impl.service.DbpService.PirJsonBroker
+import com.duckduckgo.pir.impl.service.androidUserAgent
 import com.duckduckgo.pir.impl.store.PirRepository.BrokerJson
 import com.duckduckgo.pir.impl.store.PirRepository.EmailConfirmationLinkFetchStatus
 import com.duckduckgo.pir.impl.store.PirRepository.GeneratedEmailData
@@ -87,6 +88,16 @@ interface PirRepository {
     suspend fun updateMainEtag(etag: String?)
 
     suspend fun updateBrokerJsons(brokers: List<BrokerJson>)
+
+    /**
+     * Marks every stored broker whose json file is not in [activeBrokerFileNames] as removed at [removedAtMs],
+     * and drops the stored etags of those files so they are downloaded again if they become active later.
+     * Brokers that are already removed keep their original removedAt.
+     */
+    suspend fun deactivateBrokersNotIn(
+        activeBrokerFileNames: Set<String>,
+        removedAtMs: Long,
+    )
 
     /**
      * Clears all broker configuration: both the download etags and the parsed broker details
@@ -182,6 +193,11 @@ interface PirRepository {
      */
     suspend fun getValidUserProfileQueries(): List<ProfileQuery>
 
+    /**
+     * Returns whether any user profile query not marked as deprecated is stored.
+     */
+    suspend fun hasValidUserProfileQueries(): Boolean
+
     suspend fun getUserProfileQueriesWithIds(ids: List<Long>): List<ProfileQuery>
 
     suspend fun deleteAllUserProfilesQueries()
@@ -235,6 +251,10 @@ interface PirRepository {
     suspend fun setHasBrokerConfigBeenManuallyUpdated(updated: Boolean)
 
     suspend fun hasBrokerConfigBeenManuallyUpdated(): Boolean
+
+    suspend fun getBrokerJsonsProcessedRevision(): Int
+
+    suspend fun setBrokerJsonsProcessedRevision(revision: Int)
 
     suspend fun latestBackgroundScanRunInMs(): Long
 
@@ -361,6 +381,19 @@ class RealPirRepository(
         }
     }
 
+    override suspend fun deactivateBrokersNotIn(
+        activeBrokerFileNames: Set<String>,
+        removedAtMs: Long,
+    ) {
+        withContext(dispatcherProvider.io()) {
+            val db = database.await() ?: return@withContext
+            db.runInTransaction {
+                db.brokerDao().markBrokersRemovedExcept(activeBrokerFileNames, removedAtMs)
+                db.brokerJsonDao().deleteEtagsExcept(activeBrokerFileNames)
+            }
+        }
+    }
+
     override suspend fun clearAllBrokerData() {
         withContext(dispatcherProvider.io()) {
             brokerJsonDao()?.deleteAll()
@@ -460,6 +493,7 @@ class RealPirRepository(
                     parent = broker.parent,
                     addedDatetime = broker.addedDatetime,
                     removedAt = broker.removedAt ?: 0L,
+                    userAgent = broker.androidUserAgent(),
                 ),
                 brokerScan =
                 BrokerScan(
@@ -653,6 +687,11 @@ class RealPirRepository(
             }.orEmpty()
         }
 
+    override suspend fun hasValidUserProfileQueries(): Boolean =
+        withContext(dispatcherProvider.io()) {
+            userProfileDao()?.hasValidUserProfiles() ?: false
+        }
+
     override suspend fun getUserProfileQueriesWithIds(ids: List<Long>): List<ProfileQuery> =
         withContext(dispatcherProvider.io()) {
             userProfileDao()?.getUserProfilesWithIds(ids)?.map {
@@ -702,8 +741,9 @@ class RealPirRepository(
         profileQueriesToUpdate: List<ProfileQuery>,
         profileQueryIdsToDelete: List<Long>,
     ): Boolean = withContext(dispatcherProvider.io()) {
+        val dao = userProfileDao() ?: return@withContext false
         try {
-            userProfileDao()?.updateUserProfiles(
+            dao.updateUserProfiles(
                 profilesToAdd = profileQueriesToAdd.map { query -> query.toUserProfile() },
                 profilesToUpdate = profileQueriesToUpdate.map { query -> query.toUserProfile() },
                 profileIdsToDelete = profileQueryIdsToDelete,
@@ -853,6 +893,16 @@ class RealPirRepository(
         return@withContext pirDataStore.hasBrokerConfigBeenManuallyUpdated
     }
 
+    override suspend fun getBrokerJsonsProcessedRevision(): Int = withContext(dispatcherProvider.io()) {
+        return@withContext pirDataStore.brokerJsonsProcessedRevision
+    }
+
+    override suspend fun setBrokerJsonsProcessedRevision(revision: Int) {
+        withContext(dispatcherProvider.io()) {
+            pirDataStore.brokerJsonsProcessedRevision = revision
+        }
+    }
+
     override suspend fun latestBackgroundScanRunInMs(): Long = withContext(dispatcherProvider.io()) {
         return@withContext pirDataStore.latestBackgroundScanRunInMs
     }
@@ -971,6 +1021,7 @@ class RealPirRepository(
         parent = parent,
         addedDatetime = addedDatetime,
         removedAt = removedAt,
+        userAgent = userAgent,
     )
 
     private suspend fun prepareDatabase(): PirDatabase? {

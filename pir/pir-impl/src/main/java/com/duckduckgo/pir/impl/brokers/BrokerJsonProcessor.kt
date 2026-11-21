@@ -17,12 +17,16 @@
 package com.duckduckgo.pir.impl.brokers
 
 import com.duckduckgo.di.scopes.AppScope
+import com.duckduckgo.pir.impl.PirUserUtils
+import com.duckduckgo.pir.impl.brokers.BrokerJsonUpdateFailureReason.INVALID_JSON
+import com.duckduckgo.pir.impl.brokers.BrokerJsonUpdateFailureReason.STORAGE_ERROR
 import com.duckduckgo.pir.impl.pixels.PirPixelSender
 import com.duckduckgo.pir.impl.service.DbpService.PirJsonBroker
+import com.duckduckgo.pir.impl.service.androidUserAgent
 import com.duckduckgo.pir.impl.store.PirRepository
-import com.squareup.anvil.annotations.ContributesBinding
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import dev.zacsweers.metro.ContributesBinding
 import kotlinx.coroutines.CancellationException
 import logcat.LogPriority.ERROR
 import logcat.logcat
@@ -32,10 +36,19 @@ import javax.inject.Inject
 
 interface BrokerJsonProcessor {
     fun parseBroker(source: Source): PirJsonBroker?
+
+    /**
+     * Parses and validates a broker JSON and stores it, unless the stored broker is already at that version.
+     * A broker JSON that can't be parsed, or has steps this app version can't execute, is not stored and the
+     * previously stored version of the broker is kept.
+     *
+     * @return true if the stored broker is now at the version of this JSON, false if the JSON was rejected or
+     *  couldn't be stored
+     */
     suspend fun processAndStoreBroker(
         fileName: String,
         source: Source,
-    )
+    ): Boolean
 }
 
 /**
@@ -46,6 +59,8 @@ interface BrokerJsonProcessor {
 class RealBrokerJsonProcessor @Inject constructor(
     private val pirRepository: PirRepository,
     private val pirPixelSender: PirPixelSender,
+    private val pirUserUtils: PirUserUtils,
+    private val brokerStepsValidator: BrokerStepsValidator,
 ) : BrokerJsonProcessor {
     private val brokerAdapter by lazy {
         Moshi.Builder()
@@ -63,40 +78,73 @@ class RealBrokerJsonProcessor @Inject constructor(
     override suspend fun processAndStoreBroker(
         fileName: String,
         source: Source,
-    ) {
-        processAndStoreBroker(fileName, parseBroker(source))
+    ): Boolean {
+        val broker = parseBroker(source)
+        if (broker == null) {
+            reportFailure(fileName, removedAtMs = 0L, reason = INVALID_JSON)
+            return false
+        }
+
+        brokerStepsValidator.validate(broker.steps)?.let { reason ->
+            logcat(ERROR) { "PIR-update: Rejected $fileName version ${broker.version} ($reason), keeping the stored version" }
+            reportFailure(fileName, removedAtMs = broker.removedAt ?: 0L, reason = reason)
+            return false
+        }
+
+        val stored = try {
+            val storedBroker = pirRepository.getBrokerForName(broker.name)
+            val storedVersion = storedBroker?.version
+            // A broker deactivated locally keeps its version, so an unchanged version alone must not block reactivating it.
+            if (
+                storedBroker != null &&
+                storedVersion == broker.version &&
+                storedBroker.userAgent == broker.androidUserAgent() &&
+                storedBroker.removedAt == (broker.removedAt ?: 0L)
+            ) {
+                logcat { "PIR-update: $fileName already at version ${broker.version}, skipping" }
+                return true
+            }
+            logcat { "PIR-update: $fileName version changed ($storedVersion → ${broker.version}), updating" }
+            pirRepository.updateBrokerData(fileName, broker)
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            logcat(ERROR) { "PIR-update: Failed to store $fileName: $e" }
+            false
+        }
+
+        if (stored) {
+            pirPixelSender.reportUpdateBrokerJsonSuccess(
+                brokerJsonFileName = fileName,
+                removedAtMs = broker.removedAt ?: 0L,
+                isFreeScan = isFreeScan(),
+            )
+        } else {
+            reportFailure(fileName, removedAtMs = broker.removedAt ?: 0L, reason = STORAGE_ERROR)
+        }
+        return stored
     }
 
-    private suspend fun processAndStoreBroker(
+    private suspend fun reportFailure(
         fileName: String,
-        broker: PirJsonBroker?,
+        removedAtMs: Long,
+        reason: BrokerJsonUpdateFailureReason,
     ) {
-        if (broker != null) {
-            try {
-                val storedVersion = pirRepository.getBrokerForName(broker.name)?.version
-                if (storedVersion == broker.version) {
-                    logcat { "PIR-update: $fileName already at version ${broker.version}, skipping" }
-                    return
-                }
-                logcat { "PIR-update: $fileName version changed ($storedVersion → ${broker.version}), updating" }
-                pirRepository.updateBrokerData(fileName, broker)
-                pirPixelSender.reportUpdateBrokerJsonSuccess(
-                    brokerJsonFileName = fileName,
-                    removedAtMs = broker.removedAt ?: 0L,
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                pirPixelSender.reportUpdateBrokerJsonFailure(
-                    brokerJsonFileName = fileName,
-                    removedAtMs = broker.removedAt ?: 0L,
-                )
-            }
-        } else {
-            pirPixelSender.reportUpdateBrokerJsonFailure(
-                brokerJsonFileName = fileName,
-                removedAtMs = 0L,
-            )
-        }
+        pirPixelSender.reportUpdateBrokerJsonFailure(
+            brokerJsonFileName = fileName,
+            removedAtMs = removedAtMs,
+            isFreeScan = isFreeScan(),
+            reason = reason,
+        )
+    }
+
+    private suspend fun isFreeScan(): Boolean? = try {
+        !pirUserUtils.hasPirSubscription()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        logcat(ERROR) { "PIR-update: Failed to read the PIR subscription: $e" }
+        null
     }
 }

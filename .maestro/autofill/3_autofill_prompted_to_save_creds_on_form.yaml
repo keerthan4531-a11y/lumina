@@ -14,7 +14,7 @@ tags:
 
         - tapOn:
             id: "omnibarTextInput|inputField"
-        - inputText: "fill.dev/form/login-simple"
+        - inputText: "https://privacy-test-pages.site/autofill/e2e/login.html"
         - pressKey: enter
 
         - tapOn:
@@ -38,19 +38,24 @@ tags:
 
         - tapOn:
             text: "Login"
+            index: 1
         - assertVisible: "Save Password"
         - tapOn: "Save Password"
 
-        - pressKey: back
-        - tapOn: "Close Autofill Dialog"
-
         - tapOn:
             id: "password"
+        - tapOn:
+            text: "Close Autofill Dialog"
+            optional: true
+        - tapOn:
+            id: "password"
+        - eraseText
         - inputText: "password2"
         - pressKey: Back
 
         - tapOn:
             text: "Login"
+            index: 1
         - assertVisible: "Update Password"
         - tapOn: "Update Password"
 

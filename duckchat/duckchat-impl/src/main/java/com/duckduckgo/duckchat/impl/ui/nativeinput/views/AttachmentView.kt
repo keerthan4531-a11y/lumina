@@ -18,11 +18,14 @@ package com.duckduckgo.duckchat.impl.ui.nativeinput.views
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.Configuration
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.net.Uri
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewTreeObserver
 import android.webkit.ValueCallback
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -37,19 +40,23 @@ import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.lifecycle.findViewTreeViewModelStoreOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
-import com.duckduckgo.anvil.annotations.InjectWith
 import com.duckduckgo.app.browser.favicon.FaviconManager
+import com.duckduckgo.codegen.annotations.InjectWith
+import com.duckduckgo.common.ui.menu.applyMenuRadiusClipping
+import com.duckduckgo.common.ui.view.getColorFromAttr
 import com.duckduckgo.common.ui.view.text.DaxTextView
 import com.duckduckgo.common.ui.view.toPx
 import com.duckduckgo.common.utils.ViewViewModelFactory
+import com.duckduckgo.di.android.support.AndroidSupportInjection
 import com.duckduckgo.di.scopes.ViewScope
 import com.duckduckgo.duckchat.api.nativeinput.NativeInputState
 import com.duckduckgo.duckchat.api.nativeinput.NativeInputStateProvider
 import com.duckduckgo.duckchat.impl.R
 import com.duckduckgo.duckchat.impl.nativeinput.NativeInputHost
+import com.duckduckgo.duckchat.impl.nativeinput.NewChatHintCommand
+import com.duckduckgo.duckchat.impl.nativeinput.NewChatHintCommands
 import com.duckduckgo.duckchat.impl.ui.AttachmentViewModel
 import com.duckduckgo.duckchat.impl.ui.nativeinput.file.FileAttachmentsContainerView
-import dagger.android.support.AndroidSupportInjection
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -68,6 +75,8 @@ class AttachmentView(
 
     @Inject lateinit var faviconManager: FaviconManager
 
+    @Inject lateinit var newChatHintCommands: NewChatHintCommands
+
     var host: NativeInputHost? = null
     var isEditMode: Boolean = false
 
@@ -79,12 +88,15 @@ class AttachmentView(
     private var supportsUpload: Boolean = false
     private var nativeInputStateJob: Job? = null
     private var attachmentStateJob: Job? = null
+    private var attachmentRequestJob: Job? = null
     private var lastNativeInputState: NativeInputState? = null
+    private var hasAttachmentsOrError: Boolean = false
     private var popupWindow: PopupWindow? = null
     private var thumbnailsLayout: LinearLayout? = null
     private var imageAttachmentsContainer: ImageAttachmentsContainerView? = null
     private var fileAttachmentsContainer: FileAttachmentsContainerView? = null
     private var pageContextContainer: PageContextAttachmentView? = null
+    private var textSelectionsContainer: TextSelectionAttachmentsContainerView? = null
     private var limitErrorView: TextView? = null
 
     init {
@@ -101,14 +113,22 @@ class AttachmentView(
         viewModel = vm
         val container = rootView?.findViewById<FrameLayout>(R.id.attachmentsContainer) ?: return
         setupContainerViews(container, vm)
+        attachmentRequestJob?.cancel()
+        attachmentRequestJob = newChatHintCommands.commandsFor { host?.tabId() }
+            .onEach { command ->
+                if (!isEditMode && !isContextual) openAttachment(command)
+            }.launchIn(scope)
         attachmentStateJob?.cancel()
         attachmentStateJob = scope.launch {
             vm.attachmentState.collect { state -> applyState(state, container) }
         }
-        nativeInputStateJob = nativeInputStateProvider.state
+        val editTabId = host?.takeIf { it.isEditSurface() }?.tabId()
+        val nativeInputState = editTabId?.let { nativeInputStateProvider.stateForTab(it) } ?: nativeInputStateProvider.state
+        nativeInputStateJob = nativeInputState
             .onEach { state ->
                 lastNativeInputState = state
                 updateButtonVisibility()
+                updateContainerVisibility(container)
             }
             .launchIn(scope)
     }
@@ -175,6 +195,12 @@ class AttachmentView(
         row.addView(pageContext)
         pageContextContainer = pageContext
 
+        val selections = TextSelectionAttachmentsContainerView(context).also {
+            it.onAttachmentRemoved = { id -> vm.removeTextSelection(id) }
+        }
+        row.addView(selections)
+        textSelectionsContainer = selections
+
         val imagesContainer = ImageAttachmentsContainerView(context).also {
             it.onAttachmentRemoved = { id -> vm.removeImageAttachment(id, isEditMode) }
         }
@@ -191,7 +217,7 @@ class AttachmentView(
     private fun buildLimitErrorView(parent: LinearLayout): TextView {
         return TextView(context).apply {
             setPadding(12.toPx(), 4.toPx(), 12.toPx(), 4.toPx())
-            setTextColor(resources.getColor(com.duckduckgo.mobile.android.R.color.red50, null))
+            setTextColor(context.getColorFromAttr(com.duckduckgo.mobile.android.R.attr.daxColorDestructive))
             textSize = 13f
             setTypeface(typeface, Typeface.BOLD)
             visibility = GONE
@@ -203,18 +229,25 @@ class AttachmentView(
         syncImages(imagesView, state)
         syncFiles(state)
         syncPageContext(state)
+        syncTextSelections(state)
         val errorMessage = effectiveLimitError(
             imageLimitError = state.imageLimitError
                 ?: state.fileLimitError
                 ?: state.fileSizeError
                 ?: state.filePageCountError
-                ?: state.fileTotalSizeError,
+                ?: state.fileTotalSizeError
+                ?: state.textSelectionLimitError,
             isEditMode = isEditMode,
         )
-        val notStreaming = lastNativeInputState?.isChatStreaming != true
-        container.isVisible = (state.hasAttachments || errorMessage != null) && notStreaming
+        hasAttachmentsOrError = state.hasAttachments || errorMessage != null
+        updateContainerVisibility(container)
         updateLimitError(errorMessage)
         notifyStateChanged(state)
+    }
+
+    private fun updateContainerVisibility(container: FrameLayout) {
+        val isDuckAi = isEditMode || isContextual || lastNativeInputState?.toggleSelection == NativeInputState.ToggleSelection.DUCK_AI
+        container.isVisible = hasAttachmentsOrError && isDuckAi && lastNativeInputState?.isChatStreaming != true
     }
 
     private fun syncImages(imagesView: ImageAttachmentsContainerView, state: AttachmentViewModel.AttachmentState) {
@@ -235,6 +268,24 @@ class AttachmentView(
         }
         (stateFileIds - containerFileIds).forEach { id ->
             state.files.find { it.id == id }?.let { filesView.addAttachment(it) }
+        }
+        filesView.updateOversizedFiles(if (isEditMode) emptySet() else state.oversizedFileIds)
+    }
+
+    private fun syncTextSelections(state: AttachmentViewModel.AttachmentState) {
+        val view = textSelectionsContainer ?: return
+        if (view.current() != state.textSelections) {
+            val isNewAttachment = state.textSelections.size > view.current().size
+            view.render(state.textSelections)
+            if (isNewAttachment) showLastTextSelection()
+        }
+    }
+
+    private fun showLastTextSelection() {
+        val container = textSelectionsContainer ?: return
+        container.post {
+            val chip = container.getChildAt(container.childCount - 1) ?: return@post
+            chip.requestRectangleOnScreen(Rect(0, 0, chip.width, chip.height), true)
         }
     }
 
@@ -265,7 +316,7 @@ class AttachmentView(
         supportsUpload = state.supportsUpload
         updateButtonVisibility()
         host?.attachmentChanged(
-            hasAttachments = state.hasAttachments,
+            hasStandaloneAttachments = state.hasStandaloneAttachments,
             limitExceeded = !isEditMode && (
                 state.imageLimitError != null ||
                     state.fileLimitError != null ||
@@ -283,8 +334,24 @@ class AttachmentView(
         nativeInputStateJob = null
         attachmentStateJob?.cancel()
         attachmentStateJob = null
+        attachmentRequestJob?.cancel()
+        attachmentRequestJob = null
         lastNativeInputState = null
         dismissPopup()
+    }
+
+    private fun openAttachment(request: NewChatHintCommand) {
+        when (request) {
+            is NewChatHintCommand.OpenDocuments -> {
+                host?.showAttachmentChooser(true)
+                host?.requestFilePicker(buildFilePickerCallback(), request.mimeTypes)
+            }
+            is NewChatHintCommand.OpenPhoto -> {
+                host?.showAttachmentChooser(true)
+                host?.requestFilePicker(buildImagePickerCallback(AttachmentViewModel.ImageSource.PHOTO_LIBRARY), listOf("image/*"))
+            }
+            is NewChatHintCommand.CreateImage -> Unit
+        }
     }
 
     private fun showPopupMenu() {
@@ -297,11 +364,12 @@ class AttachmentView(
 
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundResource(com.duckduckgo.mobile.android.R.drawable.popup_menu_bg)
         }
         val popup = PopupWindow(
             ScrollView(context).apply {
                 addView(container)
+                setBackgroundResource(com.duckduckgo.mobile.android.R.drawable.popup_menu_bg)
+                applyMenuRadiusClipping()
                 isVerticalScrollBarEnabled = false
             },
             resources.getDimensionPixelSize(R.dimen.nativeInputMenuWidth),
@@ -391,11 +459,34 @@ class AttachmentView(
     private fun buildImagePickerCallback(source: AttachmentViewModel.ImageSource): ValueCallback<Array<Uri>> = ValueCallback { uris ->
         val list = uris?.toList()
         if (!list.isNullOrEmpty()) viewModel?.onImagesPicked(list, source)
+        restoreInputFocus()
     }
 
     private fun buildFilePickerCallback(): ValueCallback<Array<Uri>> = ValueCallback { uris ->
         val list = uris?.toList()
         if (!list.isNullOrEmpty()) viewModel?.onFilesPicked(list)
+        restoreInputFocus()
+    }
+
+    private fun restoreInputFocus() {
+        val restore = {
+            if (resources.configuration.keyboard == Configuration.KEYBOARD_NOKEYS) host?.focusInput() else host?.requestInputFocus()
+        }
+        if (hasWindowFocus()) {
+            restore()
+            return
+        }
+        // Picker results arrive before the window regains focus, and the IME ignores show requests from a view
+        // it is not serving yet. Posting from the focus callback lets the IME attach to the window first.
+        viewTreeObserver.addOnWindowFocusChangeListener(
+            object : ViewTreeObserver.OnWindowFocusChangeListener {
+                override fun onWindowFocusChanged(hasFocus: Boolean) {
+                    if (!hasFocus) return
+                    viewTreeObserver.removeOnWindowFocusChangeListener(this)
+                    post { restore() }
+                }
+            },
+        )
     }
 }
 

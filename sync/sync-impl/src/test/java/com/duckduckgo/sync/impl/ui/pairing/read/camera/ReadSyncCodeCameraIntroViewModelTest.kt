@@ -43,13 +43,178 @@ class ReadSyncCodeCameraIntroViewModelTest {
     private val cameraAccess = mock<CameraAccess>()
     private val syncPixels = mock<SyncPixels>()
 
-    // The view model reads the camera hardware/permission state at construction, so callers
-    // must stub cameraAccess before calling this.
-    private fun createTestee() = ReadSyncCodeCameraIntroViewModel(cameraAccess, syncPixels)
+    // The view model reads the camera hardware and permission state at construction,
+    // so callers must stub cameraAccess before calling this.
+    private fun createTestee() = ReadSyncCodeCameraIntroViewModel(
+        cameraAccess,
+        syncPixels,
+    )
+
+    @Test
+    fun `when permission is granted then the intro is shown`() = runTest {
+        whenever(cameraAccess.isHardwareAvailable()).thenReturn(true)
+        whenever(cameraAccess.isPermissionGranted()).thenReturn(true)
+        val testee = createTestee()
+
+        assertEquals(ViewMode.Intro, testee.viewState.value.viewMode)
+    }
+
+    @Test
+    fun `when permission is granted then the camera resumes and the intro animation plays on resume`() = runTest {
+        whenever(cameraAccess.isHardwareAvailable()).thenReturn(true)
+        whenever(cameraAccess.isPermissionGranted()).thenReturn(true)
+        val testee = createTestee()
+
+        testee.commands.test {
+            testee.refreshCameraPermissionState()
+            testee.requestAnimationStart()
+            assertIs<ResumeCamera>(awaitItem())
+            assertIs<PlayIntroAnimation>(awaitItem())
+            expectNoEvents()
+
+            cancel()
+        }
+    }
+
+    @Test
+    fun `when the intro is shown then the camera preview is active`() = runTest {
+        whenever(cameraAccess.isHardwareAvailable()).thenReturn(true)
+        whenever(cameraAccess.isPermissionGranted()).thenReturn(true)
+        val testee = createTestee()
+
+        assertEquals(ViewMode.Intro, testee.viewState.value.viewMode)
+        assertTrue(testee.viewState.value.showCameraPreview)
+    }
+
+    @Test
+    fun `when the got it button is clicked during the intro then the camera is shown`() = runTest {
+        whenever(cameraAccess.isHardwareAvailable()).thenReturn(true)
+        whenever(cameraAccess.isPermissionGranted()).thenReturn(true)
+        val testee = createTestee()
+
+        testee.commands.test {
+            testee.onScanButtonClicked()
+            assertIs<ResumeCamera>(awaitItem())
+            assertIs<ExpandScannerCutout>(awaitItem())
+
+            cancel()
+        }
+        assertEquals(ViewMode.Camera, testee.viewState.value.viewMode)
+        assertTrue(testee.viewState.value.animationFinished)
+    }
+
+    @Test
+    fun `when the camera runs behind the intro then the permission state pixel is fired once`() = runTest {
+        whenever(cameraAccess.isHardwareAvailable()).thenReturn(true)
+        whenever(cameraAccess.isPermissionGranted()).thenReturn(true)
+        val testee = createTestee()
+
+        testee.refreshCameraPermissionState()
+        testee.onAnimationFinished()
+
+        verify(syncPixels).fireScannerCameraPermissionState(beforeRequesting = true, afterRequesting = true)
+        verifyNoMoreInteractions(syncPixels)
+    }
+
+    @Test
+    fun `when permission is not granted then the no permission screen is shown`() = runTest {
+        whenever(cameraAccess.isHardwareAvailable()).thenReturn(true)
+        whenever(cameraAccess.isPermissionGranted()).thenReturn(false)
+        val testee = createTestee()
+
+        assertEquals(ViewMode.NoCameraPermission, testee.viewState.value.viewMode)
+    }
+
+    @Test
+    fun `when permission is not granted then permission is requested once on resume`() = runTest {
+        whenever(cameraAccess.isHardwareAvailable()).thenReturn(true)
+        whenever(cameraAccess.isPermissionGranted()).thenReturn(false)
+        val testee = createTestee()
+
+        testee.commands.test {
+            testee.refreshCameraPermissionState()
+            testee.requestAnimationStart()
+            assertIs<RequestCameraPermission>(awaitItem())
+
+            testee.refreshCameraPermissionState()
+            expectNoEvents()
+
+            cancel()
+        }
+    }
+
+    @Test
+    fun `when permission is granted from the request then the intro is shown`() = runTest {
+        whenever(cameraAccess.isHardwareAvailable()).thenReturn(true)
+        whenever(cameraAccess.isPermissionGranted()).thenReturn(false)
+        val testee = createTestee()
+
+        whenever(cameraAccess.isPermissionGranted()).thenReturn(true)
+        testee.onCameraPermissionResult()
+
+        assertEquals(ViewMode.Intro, testee.viewState.value.viewMode)
+        verify(syncPixels).fireScannerCameraPermissionState(beforeRequesting = false, afterRequesting = true)
+    }
+
+    @Test
+    fun `when the request grants permission then the camera resumes and the intro plays`() = runTest {
+        whenever(cameraAccess.isHardwareAvailable()).thenReturn(true)
+        whenever(cameraAccess.isPermissionGranted()).thenReturn(false)
+        val testee = createTestee()
+
+        testee.commands.test {
+            whenever(cameraAccess.isPermissionGranted()).thenReturn(true)
+            testee.onCameraPermissionResult()
+            assertIs<ResumeCamera>(awaitItem())
+
+            testee.refreshCameraPermissionState()
+            testee.requestAnimationStart()
+            assertIs<ResumeCamera>(awaitItem())
+            assertIs<PlayIntroAnimation>(awaitItem())
+            expectNoEvents()
+
+            cancel()
+        }
+    }
+
+    @Test
+    fun `when permission is granted in settings then refreshing shows the intro`() = runTest {
+        whenever(cameraAccess.isHardwareAvailable()).thenReturn(true)
+        whenever(cameraAccess.isPermissionGranted()).thenReturn(false)
+        val testee = createTestee()
+        testee.refreshCameraPermissionState()
+        testee.onCameraPermissionResult()
+
+        whenever(cameraAccess.isPermissionGranted()).thenReturn(true)
+        testee.refreshCameraPermissionState()
+
+        assertEquals(ViewMode.Intro, testee.viewState.value.viewMode)
+    }
+
+    @Test
+    fun `when the intro finishes after a grant then the camera is activated`() = runTest {
+        whenever(cameraAccess.isHardwareAvailable()).thenReturn(true)
+        whenever(cameraAccess.isPermissionGranted()).thenReturn(false)
+        val testee = createTestee()
+
+        testee.commands.test {
+            whenever(cameraAccess.isPermissionGranted()).thenReturn(true)
+            testee.onCameraPermissionResult()
+            assertIs<ResumeCamera>(awaitItem())
+
+            testee.onAnimationFinished()
+            assertIs<ResumeCamera>(awaitItem())
+            assertIs<ExpandScannerCutout>(awaitItem())
+
+            cancel()
+        }
+        assertEquals(ViewMode.Camera, testee.viewState.value.viewMode)
+    }
 
     @Test
     fun `when camera hardware is available then the intro is shown`() = runTest {
         whenever(cameraAccess.isHardwareAvailable()).thenReturn(true)
+        whenever(cameraAccess.isPermissionGranted()).thenReturn(true)
         val testee = createTestee()
 
         testee.viewState.test {
@@ -72,6 +237,7 @@ class ReadSyncCodeCameraIntroViewModelTest {
     @Test
     fun `when the animation start is requested then the play command is sent`() = runTest {
         whenever(cameraAccess.isHardwareAvailable()).thenReturn(true)
+        whenever(cameraAccess.isPermissionGranted()).thenReturn(true)
         val testee = createTestee()
 
         testee.commands.test {
@@ -112,18 +278,6 @@ class ReadSyncCodeCameraIntroViewModelTest {
     }
 
     @Test
-    fun `when the animation finishes without camera permission then the intro remains shown`() = runTest {
-        whenever(cameraAccess.isHardwareAvailable()).thenReturn(true)
-        whenever(cameraAccess.isPermissionGranted()).thenReturn(false)
-        val testee = createTestee()
-
-        testee.onAnimationFinished()
-
-        assertEquals(ViewMode.Intro, testee.viewState.value.viewMode)
-        assertTrue(testee.viewState.value.animationFinished)
-    }
-
-    @Test
     fun `when the animation finishes with camera permission granted then the camera is shown`() = runTest {
         whenever(cameraAccess.isHardwareAvailable()).thenReturn(true)
         whenever(cameraAccess.isPermissionGranted()).thenReturn(true)
@@ -161,29 +315,6 @@ class ReadSyncCodeCameraIntroViewModelTest {
     }
 
     @Test
-    fun `when the scan button is clicked without camera permission then the animation is treated as finished`() = runTest {
-        whenever(cameraAccess.isHardwareAvailable()).thenReturn(true)
-        whenever(cameraAccess.isPermissionGranted()).thenReturn(false)
-        val testee = createTestee()
-
-        testee.onScanButtonClicked()
-
-        assertEquals(ViewMode.Intro, testee.viewState.value.viewMode)
-        assertTrue(testee.viewState.value.animationFinished)
-    }
-
-    @Test
-    fun `when the permission request is granted then the camera is shown`() = runTest {
-        whenever(cameraAccess.isHardwareAvailable()).thenReturn(true)
-        whenever(cameraAccess.isPermissionGranted()).thenReturn(true)
-        val testee = createTestee()
-
-        testee.onCameraPermissionResult()
-
-        assertEquals(ViewMode.Camera, testee.viewState.value.viewMode)
-    }
-
-    @Test
     fun `when the permission request is denied then the no camera permission screen is shown`() = runTest {
         whenever(cameraAccess.isHardwareAvailable()).thenReturn(true)
         whenever(cameraAccess.isPermissionGranted()).thenReturn(false)
@@ -192,19 +323,6 @@ class ReadSyncCodeCameraIntroViewModelTest {
         testee.onCameraPermissionResult()
 
         assertEquals(ViewMode.NoCameraPermission, testee.viewState.value.viewMode)
-    }
-
-    @Test
-    fun `when permission is granted in settings after a denial then refreshing shows the camera`() = runTest {
-        whenever(cameraAccess.isHardwareAvailable()).thenReturn(true)
-        whenever(cameraAccess.isPermissionGranted()).thenReturn(false)
-        val testee = createTestee()
-        testee.onCameraPermissionResult()
-
-        whenever(cameraAccess.isPermissionGranted()).thenReturn(true)
-        testee.refreshCameraPermissionState()
-
-        assertEquals(ViewMode.Camera, testee.viewState.value.viewMode)
     }
 
     @Test
@@ -239,7 +357,7 @@ class ReadSyncCodeCameraIntroViewModelTest {
 
         testee.refreshCameraPermissionState()
 
-        assertEquals(ViewMode.Intro, testee.viewState.value.viewMode)
+        assertEquals(ViewMode.NoCameraPermission, testee.viewState.value.viewMode)
     }
 
     @Test
@@ -289,21 +407,6 @@ class ReadSyncCodeCameraIntroViewModelTest {
     }
 
     @Test
-    fun `when the permission request is granted then the camera resume and cutout expand commands are sent`() = runTest {
-        whenever(cameraAccess.isHardwareAvailable()).thenReturn(true)
-        whenever(cameraAccess.isPermissionGranted()).thenReturn(true)
-        val testee = createTestee()
-
-        testee.commands.test {
-            testee.onCameraPermissionResult()
-            assertIs<ResumeCamera>(awaitItem())
-            assertIs<ExpandScannerCutout>(awaitItem())
-
-            cancel()
-        }
-    }
-
-    @Test
     fun `when the permission request is denied then no camera commands are sent`() = runTest {
         whenever(cameraAccess.isHardwareAvailable()).thenReturn(true)
         whenever(cameraAccess.isPermissionGranted()).thenReturn(false)
@@ -333,24 +436,6 @@ class ReadSyncCodeCameraIntroViewModelTest {
     }
 
     @Test
-    fun `when refreshing shows the camera then the camera resume and cutout expand commands are sent`() = runTest {
-        whenever(cameraAccess.isHardwareAvailable()).thenReturn(true)
-        whenever(cameraAccess.isPermissionGranted()).thenReturn(false)
-        val testee = createTestee()
-        testee.onCameraPermissionResult()
-
-        whenever(cameraAccess.isPermissionGranted()).thenReturn(true)
-
-        testee.commands.test {
-            testee.refreshCameraPermissionState()
-            assertIs<ResumeCamera>(awaitItem())
-            assertIs<ExpandScannerCutout>(awaitItem())
-
-            cancel()
-        }
-    }
-
-    @Test
     fun `when refreshing while the camera is already shown then the camera resume and cutout expand commands are sent again`() = runTest {
         whenever(cameraAccess.isHardwareAvailable()).thenReturn(true)
         whenever(cameraAccess.isPermissionGranted()).thenReturn(true)
@@ -364,20 +449,6 @@ class ReadSyncCodeCameraIntroViewModelTest {
             testee.refreshCameraPermissionState()
             assertIs<ResumeCamera>(awaitItem())
             assertIs<ExpandScannerCutout>(awaitItem())
-
-            cancel()
-        }
-    }
-
-    @Test
-    fun `when refreshing while the intro is still running then no camera commands are sent`() = runTest {
-        whenever(cameraAccess.isHardwareAvailable()).thenReturn(true)
-        whenever(cameraAccess.isPermissionGranted()).thenReturn(true)
-        val testee = createTestee()
-
-        testee.commands.test {
-            testee.refreshCameraPermissionState()
-            expectNoEvents()
 
             cancel()
         }
@@ -546,18 +617,6 @@ class ReadSyncCodeCameraIntroViewModelTest {
 
             cancel()
         }
-    }
-
-    @Test
-    fun `when refreshing the camera permission state then no permission state pixel is fired`() = runTest {
-        whenever(cameraAccess.isHardwareAvailable()).thenReturn(true)
-        whenever(cameraAccess.isPermissionGranted()).thenReturn(false)
-        val testee = createTestee()
-
-        whenever(cameraAccess.isPermissionGranted()).thenReturn(true)
-        testee.refreshCameraPermissionState()
-
-        verifyNoMoreInteractions(syncPixels)
     }
 
     @Test

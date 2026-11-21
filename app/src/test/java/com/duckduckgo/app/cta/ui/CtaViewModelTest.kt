@@ -38,15 +38,15 @@ import com.duckduckgo.app.global.db.AppDatabase
 import com.duckduckgo.app.global.install.AppInstallStore
 import com.duckduckgo.app.global.model.Site
 import com.duckduckgo.app.onboarding.CustomAiOnboardingStore
+import com.duckduckgo.app.onboarding.FakeContextualOnboardingTimeLimit
 import com.duckduckgo.app.onboarding.RealDuckAiOnboardingDemo
 import com.duckduckgo.app.onboarding.store.AppStage
 import com.duckduckgo.app.onboarding.store.OnboardingStore
 import com.duckduckgo.app.onboarding.store.UserStageStore
 import com.duckduckgo.app.onboarding.ui.page.OnboardingPixelAction
 import com.duckduckgo.app.onboarding.ui.page.OnboardingPixelSender
-import com.duckduckgo.app.onboarding.ui.page.configdriven.DownloadReasonSelection
 import com.duckduckgo.app.onboarding.ui.page.extendedonboarding.ExtendedOnboardingFeatureToggles
-import com.duckduckgo.app.onboardingbranddesignupdate.OnboardingBrandDesignUpdateToggles
+import com.duckduckgo.app.onboarding.ui.page.welcome.DownloadReasonSelection
 import com.duckduckgo.app.pixels.AppPixelName.*
 import com.duckduckgo.app.pixels.OnboardingPixelName.ONBOARDING_END
 import com.duckduckgo.app.pixels.OnboardingPixelName.ONBOARDING_END_TRY_DUCK_AI
@@ -61,6 +61,7 @@ import com.duckduckgo.app.privacy.model.HttpsStatus
 import com.duckduckgo.app.settings.db.SettingsDataStore
 import com.duckduckgo.app.statistics.pixels.Pixel
 import com.duckduckgo.app.statistics.pixels.Pixel.PixelType.Count
+import com.duckduckgo.app.statistics.pixels.Pixel.PixelType.Unique
 import com.duckduckgo.app.tabs.model.AggregateTabProvider
 import com.duckduckgo.app.tabs.model.TabEntity
 import com.duckduckgo.app.trackerdetection.model.Entity
@@ -68,7 +69,6 @@ import com.duckduckgo.app.trackerdetection.model.TdsEntity
 import com.duckduckgo.app.trackerdetection.model.TrackerStatus
 import com.duckduckgo.app.trackerdetection.model.TrackerType
 import com.duckduckgo.app.trackerdetection.model.TrackingEvent
-import com.duckduckgo.app.widget.ui.WidgetCapabilities
 import com.duckduckgo.brokensite.api.BrokenSitePrompt
 import com.duckduckgo.brokensite.api.RefreshPattern
 import com.duckduckgo.common.test.CoroutineTestRule
@@ -76,7 +76,6 @@ import com.duckduckgo.common.test.InstantSchedulersRule
 import com.duckduckgo.common.ui.store.AppTheme
 import com.duckduckgo.common.utils.device.DeviceInfo
 import com.duckduckgo.common.utils.plugins.PluginPoint
-import com.duckduckgo.duckchat.api.DuckAiFeatureState
 import com.duckduckgo.duckchat.api.DuckChat
 import com.duckduckgo.duckchat.api.inputscreen.DuckAiOnboardingEndCtaVariant
 import com.duckduckgo.feature.toggles.api.Toggle
@@ -118,8 +117,6 @@ class CtaViewModelTest {
     val coroutineRule = CoroutineTestRule()
 
     private lateinit var db: AppDatabase
-
-    private val mockWidgetCapabilities: WidgetCapabilities = mock()
 
     private lateinit var subscriptionPromoModalDecider: SubscriptionPromoModalDecider
 
@@ -166,18 +163,15 @@ class CtaViewModelTest {
 
     private val mockDuckChat: DuckChat = mock()
 
-    private val mockOnboardingBrandDesignUpdateToggles: OnboardingBrandDesignUpdateToggles = mock()
-
     private val mockOnboardingPixelSender: OnboardingPixelSender = mock()
+
+    private val fakeContextualOnboardingTimeLimit = FakeContextualOnboardingTimeLimit()
+
+    private val fakeSyncAfterDeviceTransferPrompt = FakeSyncAfterDeviceTransferPrompt()
 
     private val mockAppTheme: AppTheme = mock { on { isLightModeEnabled() } doReturn true }
 
     private val mockDeviceInfo: DeviceInfo = mock()
-
-    private val showInputScreenFlow = MutableStateFlow(true)
-    private val mockDuckAiFeatureState: DuckAiFeatureState = mock {
-        on { showInputScreen } doReturn showInputScreenFlow
-    }
 
     private val requiredDaxOnboardingCtas: List<CtaId> = listOf(
         CtaId.DAX_INTRO,
@@ -200,7 +194,6 @@ class CtaViewModelTest {
             .allowMainThreadQueries()
             .build()
 
-        val mockDisabledToggle: Toggle = mock { on { it.isEnabled() } doReturn false }
         whenever(mockExtendedOnboardingFeatureToggles.subscriptionPromoModalCta()).thenReturn(mockDisabledToggle)
         whenever(mockExtendedOnboardingFeatureToggles.subscriptionPromoModalCtaExistingUsers()).thenReturn(mockDisabledToggle)
         whenever(mockAppInstallStore.installTimestamp).thenReturn(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(1))
@@ -217,10 +210,6 @@ class CtaViewModelTest {
         whenever(mockBrokenSitePrompt.getUserRefreshPatterns()).thenReturn(emptySet())
         whenever(mockSubscriptions.isEligible()).thenReturn(false)
         whenever(mockCustomAiOnboarding.isEnabled()).thenReturn(false)
-        whenever(mockOnboardingBrandDesignUpdateToggles.brandDesignUpdate()).thenReturn(mockDisabledToggle)
-        whenever(mockOnboardingBrandDesignUpdateToggles.onboardingImprovements()).thenReturn(mockEnabledToggle)
-        whenever(mockOnboardingBrandDesignUpdateToggles.onboardingImprovementsV2()).thenReturn(mockEnabledToggle)
-
         subscriptionPromoModalDecider = RealSubscriptionPromoModalDecider(
             extendedOnboardingFeatureToggles = mockExtendedOnboardingFeatureToggles,
             appInstallStore = mockAppInstallStore,
@@ -250,15 +239,15 @@ class CtaViewModelTest {
             brokenSitePrompt = mockBrokenSitePrompt,
             subscriptionPromoCtaShownPlugins = mockSubscriptionPromoCtaShownPlugins,
             contextualCtaSuppressorPlugins = mockContextualCtaSuppressorPlugins,
-            onboardingBrandDesignUpdateToggles = mockOnboardingBrandDesignUpdateToggles,
             appTheme = mockAppTheme,
             deviceInfo = mockDeviceInfo,
             coroutineScope = coroutineRule.testScope,
             linearOnboardingOrchestrator = mock<LinearOnboardingOrchestrator> {
                 on { state } doReturn MutableStateFlow(LinearOnboardingState.NotStarted)
             },
-            duckAiFeatureState = mockDuckAiFeatureState,
             onboardingPixelSender = mockOnboardingPixelSender,
+            contextualOnboardingTimeLimit = fakeContextualOnboardingTimeLimit,
+            syncAfterDeviceTransferPrompt = fakeSyncAfterDeviceTransferPrompt,
         )
     }
 
@@ -269,7 +258,7 @@ class CtaViewModelTest {
 
     @Test
     fun whenCtaShownAndCtaIsDaxAndCanNotSendPixelThenPixelIsNotFired() = runTest {
-        testee.onCtaShown(DaxBubbleCta.DaxIntroSearchOptionsCta(mockOnboardingStore, mockAppInstallStore))
+        testee.onCtaShown(DaxTryASearchBubbleCta(mockOnboardingStore, mockAppInstallStore, isLightTheme = true, deviceInfo = mockDeviceInfo))
         verify(mockPixel, never()).fire(eq(SURVEY_CTA_SHOWN), any(), any(), eq(Count))
     }
 
@@ -288,31 +277,22 @@ class CtaViewModelTest {
     @Test
     fun whenCtaShownAndCtaIsDaxAndCanSendPixelThenPixelIsFired() = runTest {
         whenever(mockOnboardingStore.onboardingDialogJourney).thenReturn("s:0")
-        testee.onCtaShown(DaxBubbleCta.DaxEndCta(mockOnboardingStore, mockAppInstallStore))
+        testee.onCtaShown(
+            DaxEndBubbleCta(
+                mockOnboardingStore,
+                mockAppInstallStore,
+                isLightTheme = true,
+                deviceInfo = mockDeviceInfo,
+                isOmnibarBottom = false,
+                segmentedPathWithAiInput = null,
+            ),
+        )
         verify(mockPixel, never()).fire(eq(SURVEY_CTA_SHOWN), any(), any(), eq(Count))
     }
 
     @Test
-    fun whenCtaShownAndCtaIsNotDaxThenPixelIsFired() = runTest {
-        testee.onCtaShown(HomePanelCta.AddWidgetAutoOnboarding)
-        verify(mockPixel).fire(eq(WIDGET_CTA_SHOWN), any(), any(), eq(Count))
-    }
-
-    @Test
-    fun whenCtaLaunchedPixelIsFired() = runTest {
-        testee.onUserClickCtaOkButton(HomePanelCta.AddWidgetAutoOnboarding)
-        verify(mockPixel).fire(eq(WIDGET_CTA_LAUNCHED), any(), any(), eq(Count))
-    }
-
-    @Test
-    fun whenCtaDismissedThenCancelPixelIsFired() = runTest {
-        testee.onUserDismissedCta(HomePanelCta.AddWidgetAutoOnboarding)
-        verify(mockPixel).fire(eq(WIDGET_CTA_DISMISSED), any(), any(), eq(Count))
-    }
-
-    @Test
     fun whenOnboardingCtaDismissedViaCloseBtnThenPixelIsFired() = runTest {
-        val testCta = DaxBubbleCta.DaxIntroSearchOptionsCta(mockOnboardingStore, mockAppInstallStore)
+        val testCta = DaxTryASearchBubbleCta(mockOnboardingStore, mockAppInstallStore, isLightTheme = true, deviceInfo = mockDeviceInfo)
 
         testee.onUserDismissedCta(testCta, true)
 
@@ -321,7 +301,7 @@ class CtaViewModelTest {
 
     @Test
     fun whenOnboardingCtaDismissedWithoutCloseBtnThenPixelIsNotFired() = runTest {
-        val testCta = DaxBubbleCta.DaxIntroSearchOptionsCta(mockOnboardingStore, mockAppInstallStore)
+        val testCta = DaxTryASearchBubbleCta(mockOnboardingStore, mockAppInstallStore, isLightTheme = true, deviceInfo = mockDeviceInfo)
 
         testee.onUserDismissedCta(testCta)
 
@@ -329,16 +309,19 @@ class CtaViewModelTest {
     }
 
     @Test
-    fun whenNonSurveyCtaDismissedCtaThenDatabaseNotified() = runTest {
-        testee.onUserDismissedCta(HomePanelCta.AddWidgetAutoOnboarding)
-        verify(mockDismissedCtaDao).insert(DismissedCta(CtaId.ADD_WIDGET))
-    }
-
-    @Test
     fun whenCtaDismissedAndUserHasPendingOnboardingCtasThenStageNotCompleted() = runTest {
         givenDaxOnboardingActive()
         givenShownDaxOnboardingCtas(emptyList())
-        testee.onUserDismissedCta(DaxBubbleCta.DaxEndCta(mockOnboardingStore, mockAppInstallStore))
+        testee.onUserDismissedCta(
+            DaxEndBubbleCta(
+                mockOnboardingStore,
+                mockAppInstallStore,
+                isLightTheme = true,
+                deviceInfo = mockDeviceInfo,
+                isOmnibarBottom = false,
+                segmentedPathWithAiInput = null,
+            ),
+        )
         verify(mockUserStageStore, times(0)).stageCompleted(any())
     }
 
@@ -346,25 +329,41 @@ class CtaViewModelTest {
     fun whenCtaDismissedAndAllDaxOnboardingCtasShownThenStageCompleted() = runTest {
         givenDaxOnboardingActive()
         givenShownDaxOnboardingCtas(requiredDaxOnboardingCtas)
-        testee.onUserDismissedCta(OnboardingDaxDialogCta.DaxSerpCta(mockOnboardingStore, mockAppInstallStore))
+        testee.onUserDismissedCta(DaxSerpContextualCta(mockOnboardingStore, mockAppInstallStore, isLightTheme = true, deviceInfo = mockDeviceInfo))
         verify(mockUserStageStore).stageCompleted(AppStage.DAX_ONBOARDING)
     }
 
     @Test
     fun whenRegisterDaxBubbleIntroCtaThenDatabaseNotified() = runTest {
-        testee.onUserDismissedCta(DaxBubbleCta.DaxIntroSearchOptionsCta(mockOnboardingStore, mockAppInstallStore))
+        testee.onUserDismissedCta(DaxTryASearchBubbleCta(mockOnboardingStore, mockAppInstallStore, isLightTheme = true, deviceInfo = mockDeviceInfo))
         verify(mockDismissedCtaDao).insert(DismissedCta(CtaId.DAX_INTRO))
     }
 
     @Test
     fun whenRegisterDaxBubbleIntroVisitSiteCtaThenDatabaseNotified() = runTest {
-        testee.onUserDismissedCta(DaxBubbleCta.DaxIntroVisitSiteOptionsCta(mockOnboardingStore, mockAppInstallStore))
+        testee.onUserDismissedCta(
+            DaxVisitSiteOptionsBubbleCta(
+                mockOnboardingStore,
+                mockAppInstallStore,
+                isLightTheme = true,
+                deviceInfo = mockDeviceInfo,
+            ),
+        )
         verify(mockDismissedCtaDao).insert(DismissedCta(CtaId.DAX_INTRO_VISIT_SITE))
     }
 
     @Test
     fun whenRegisterDaxBubbleEndCtaThenDatabaseNotified() = runTest {
-        testee.onUserDismissedCta(DaxBubbleCta.DaxEndCta(mockOnboardingStore, mockAppInstallStore))
+        testee.onUserDismissedCta(
+            DaxEndBubbleCta(
+                mockOnboardingStore,
+                mockAppInstallStore,
+                isLightTheme = true,
+                deviceInfo = mockDeviceInfo,
+                isOmnibarBottom = false,
+                segmentedPathWithAiInput = null,
+            ),
+        )
         verify(mockDismissedCtaDao).insert(DismissedCta(CtaId.DAX_END))
     }
 
@@ -372,7 +371,16 @@ class CtaViewModelTest {
     fun whenRegisterCtaAndUserHasPendingOnboardingCtasThenStageNotCompleted() = runTest {
         givenDaxOnboardingActive()
         givenShownDaxOnboardingCtas(emptyList())
-        testee.onUserDismissedCta(DaxBubbleCta.DaxEndCta(mockOnboardingStore, mockAppInstallStore))
+        testee.onUserDismissedCta(
+            DaxEndBubbleCta(
+                mockOnboardingStore,
+                mockAppInstallStore,
+                isLightTheme = true,
+                deviceInfo = mockDeviceInfo,
+                isOmnibarBottom = false,
+                segmentedPathWithAiInput = null,
+            ),
+        )
         verify(mockUserStageStore, times(0)).stageCompleted(any())
     }
 
@@ -380,7 +388,16 @@ class CtaViewModelTest {
     fun whenRegisterCtaAndAllDaxOnboardingCtasShownThenStageCompleted() = runTest {
         givenDaxOnboardingActive()
         givenShownDaxOnboardingCtas(requiredDaxOnboardingCtas)
-        testee.onUserDismissedCta(DaxBubbleCta.DaxEndCta(mockOnboardingStore, mockAppInstallStore))
+        testee.onUserDismissedCta(
+            DaxEndBubbleCta(
+                mockOnboardingStore,
+                mockAppInstallStore,
+                isLightTheme = true,
+                deviceInfo = mockDeviceInfo,
+                isOmnibarBottom = false,
+                segmentedPathWithAiInput = null,
+            ),
+        )
         verify(mockUserStageStore).stageCompleted(AppStage.DAX_ONBOARDING)
     }
 
@@ -520,9 +537,9 @@ class CtaViewModelTest {
             site = site,
             detectedRefreshPatterns = detectedRefreshPatterns,
             brokenSitePromptUrl = null,
-        ) as OnboardingDaxDialogCta
+        ) as DaxMainNetworkContextualCta
 
-        assertTrue(value is OnboardingDaxDialogCta.DaxMainNetworkCta)
+        assertTrue(value is DaxMainNetworkContextualCta)
     }
 
     @Test
@@ -535,33 +552,46 @@ class CtaViewModelTest {
             site = site,
             detectedRefreshPatterns = detectedRefreshPatterns,
             brokenSitePromptUrl = null,
-        ) as OnboardingDaxDialogCta
+        ) as DaxMainNetworkContextualCta
 
-        assertTrue(value is OnboardingDaxDialogCta.DaxMainNetworkCta)
+        assertTrue(value is DaxMainNetworkContextualCta)
     }
 
     @Test
     fun whenRefreshCtaWhileBrowsingThenReturnTrackersBlockedCta() = runTest {
         givenDaxOnboardingActive()
-        val trackingEvent = TrackingEvent(
-            documentUrl = "test.com",
-            trackerUrl = "test.com",
-            categories = null,
-            entity = TdsEntity("test", "test", 9.0),
-            surrogateId = null,
-            status = TrackerStatus.BLOCKED,
-            type = TrackerType.OTHER,
+        val lowerPrevalenceTracker = TdsEntity("test", "test", 1.0)
+        val higherPrevalenceTracker = TdsEntity("higher", "higher", 9.0)
+        val trackingEvents = listOf(
+            TrackingEvent(
+                documentUrl = "test.com",
+                trackerUrl = "test.com",
+                categories = null,
+                entity = lowerPrevalenceTracker,
+                surrogateId = null,
+                status = TrackerStatus.BLOCKED,
+                type = TrackerType.OTHER,
+            ),
+            TrackingEvent(
+                documentUrl = "higher.com",
+                trackerUrl = "higher.com",
+                categories = null,
+                entity = higherPrevalenceTracker,
+                surrogateId = null,
+                status = TrackerStatus.BLOCKED,
+                type = TrackerType.OTHER,
+            ),
         )
-        val site = site(url = "http://www.cnn.com", trackerCount = 1, events = listOf(trackingEvent))
+        val site = site(url = "http://www.cnn.com", trackerCount = 2, events = trackingEvents)
         val value = testee.refreshCta(
             coroutineRule.testDispatcher,
             isBrowserShowing = true,
             site = site,
             detectedRefreshPatterns = detectedRefreshPatterns,
             brokenSitePromptUrl = null,
-        )
+        ) as DaxTrackersBlockedContextualCta
 
-        assertTrue(value is OnboardingDaxDialogCta.DaxTrackersBlockedCta)
+        assertEquals(listOf(higherPrevalenceTracker, lowerPrevalenceTracker), value.trackers)
     }
 
     @Test
@@ -585,7 +615,7 @@ class CtaViewModelTest {
             brokenSitePromptUrl = null,
         )
 
-        assertTrue(value is OnboardingDaxDialogCta.DaxTrackersBlockedCta)
+        assertTrue(value is DaxTrackersBlockedContextualCta)
     }
 
     @Test
@@ -600,7 +630,7 @@ class CtaViewModelTest {
             brokenSitePromptUrl = null,
         )
 
-        assertTrue(value is OnboardingDaxDialogCta.DaxNoTrackersCta)
+        assertTrue(value is DaxNoTrackersContextualCta)
     }
 
     @Test
@@ -615,7 +645,7 @@ class CtaViewModelTest {
             brokenSitePromptUrl = null,
         )
 
-        assertTrue(value is OnboardingDaxDialogCta.DaxSerpCta)
+        assertTrue(value is DaxSerpContextualCta)
     }
 
     @Test
@@ -630,7 +660,7 @@ class CtaViewModelTest {
             brokenSitePromptUrl = null,
         )
 
-        assertTrue(value is OnboardingDaxDialogCta.DaxNoTrackersCta)
+        assertTrue(value is DaxNoTrackersContextualCta)
     }
 
     @Test
@@ -645,7 +675,7 @@ class CtaViewModelTest {
             brokenSitePromptUrl = null,
         )
 
-        assertTrue(value is OnboardingDaxDialogCta.DaxNoTrackersCta)
+        assertTrue(value is DaxNoTrackersContextualCta)
     }
 
     @Test
@@ -660,7 +690,7 @@ class CtaViewModelTest {
             brokenSitePromptUrl = null,
         )
 
-        assertFalse(value is OnboardingDaxDialogCta)
+        assertFalse(value is ContextualDaxDialogCta)
     }
 
     @Test
@@ -677,7 +707,7 @@ class CtaViewModelTest {
             detectedRefreshPatterns = detectedRefreshPatterns,
             brokenSitePromptUrl = null,
         )
-        assertFalse(value is OnboardingDaxDialogCta.DaxEndCta)
+        assertFalse(value is DaxEndContextualCta)
     }
 
     @Test
@@ -695,7 +725,7 @@ class CtaViewModelTest {
             detectedRefreshPatterns = detectedRefreshPatterns,
             brokenSitePromptUrl = null,
         )
-        assertTrue(value is OnboardingDaxDialogCta.DaxEndCta)
+        assertTrue(value is DaxEndContextualCta)
     }
 
     @Test
@@ -710,7 +740,7 @@ class CtaViewModelTest {
             detectedRefreshPatterns = detectedRefreshPatterns,
             brokenSitePromptUrl = null,
         )
-        assertTrue(value is DaxBubbleCta.DaxIntroSearchOptionsCta)
+        assertTrue(value is DaxTryASearchBubbleCta)
     }
 
     @Test
@@ -724,7 +754,7 @@ class CtaViewModelTest {
             detectedRefreshPatterns = detectedRefreshPatterns,
             brokenSitePromptUrl = null,
         )
-        assertTrue(value is DaxBubbleCta.DaxIntroVisitSiteOptionsCta)
+        assertTrue(value is DaxVisitSiteOptionsBubbleCta)
     }
 
     @Test
@@ -740,7 +770,7 @@ class CtaViewModelTest {
             detectedRefreshPatterns = detectedRefreshPatterns,
             brokenSitePromptUrl = null,
         )
-        assertTrue(value is DaxBubbleCta.DaxEndCta)
+        assertTrue(value is DaxEndBubbleCta)
     }
 
     @Test
@@ -899,6 +929,38 @@ class CtaViewModelTest {
     }
 
     @Test
+    fun whenEnoughTabsOpenToStopFirePulseThenFireDialogCtaIsNull() = runTest {
+        givenDaxOnboardingActive()
+        db.tabsDao().insertTab(TabEntity(tabId = "0", position = 0))
+        db.tabsDao().insertTab(TabEntity(tabId = "1", position = 1))
+
+        val fireDialogCta = testee.getFireDialogCta()
+
+        assertNull(fireDialogCta)
+    }
+
+    @Test
+    fun whenOnlyOneTabOpenThenFireDialogCtaShown() = runTest {
+        givenDaxOnboardingActive()
+        db.tabsDao().insertTab(TabEntity(tabId = "0", position = 0))
+
+        val fireDialogCta = testee.getFireDialogCta()
+
+        assertNotNull(fireDialogCta)
+    }
+
+    @Test
+    fun whenHideTipsEnabledThenFireDialogCtaIsNull() = runTest {
+        givenDaxOnboardingActive()
+        db.tabsDao().insertTab(TabEntity(tabId = "0", position = 0))
+        whenever(mockSettingsDataStore.hideTips).thenReturn(true)
+
+        val fireDialogCta = testee.getFireDialogCta()
+
+        assertNull(fireDialogCta)
+    }
+
+    @Test
     fun whenRefreshCtaOnHomeTabAndIntroCtaWasNotPreviouslyShownThenSearchSuggestionsCtaShown() = runTest {
         givenDaxOnboardingActive()
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO)).thenReturn(false)
@@ -910,15 +972,17 @@ class CtaViewModelTest {
             detectedRefreshPatterns = detectedRefreshPatterns,
             brokenSitePromptUrl = null,
         )
-        assertTrue(value is DaxBubbleCta.DaxIntroSearchOptionsCta)
+        assertTrue(value is DaxTryASearchBubbleCta)
     }
 
     @Test
     fun whenRegisterDismissedDaxIntroVisitSiteCtaThenDatabaseNotified() = runTest {
         testee.onUserDismissedCta(
-            DaxBubbleCta.DaxIntroVisitSiteOptionsCta(
+            DaxVisitSiteOptionsBubbleCta(
                 mockOnboardingStore,
                 mockAppInstallStore,
+                isLightTheme = true,
+                deviceInfo = mockDeviceInfo,
             ),
         )
         verify(mockDismissedCtaDao).insert(DismissedCta(CtaId.DAX_INTRO_VISIT_SITE))
@@ -936,7 +1000,7 @@ class CtaViewModelTest {
             detectedRefreshPatterns = detectedRefreshPatterns,
             brokenSitePromptUrl = null,
         )
-        assertTrue(value is DaxBubbleCta.DaxIntroVisitSiteOptionsCta)
+        assertTrue(value is DaxVisitSiteOptionsBubbleCta)
     }
 
     @Test
@@ -951,19 +1015,26 @@ class CtaViewModelTest {
             detectedRefreshPatterns = detectedRefreshPatterns,
             brokenSitePromptUrl = null,
         )
-        assertFalse(value is DaxBubbleCta.DaxIntroVisitSiteOptionsCta)
+        assertFalse(value is DaxVisitSiteOptionsBubbleCta)
     }
 
     @Test
     fun whenCtaShownIfCtaIsNotMarkedAsReadOnShowThenCtaNotInsertedInDatabase() = runTest {
-        testee.onCtaShown(OnboardingDaxDialogCta.DaxSerpCta(mockOnboardingStore, mockAppInstallStore))
+        testee.onCtaShown(DaxSerpContextualCta(mockOnboardingStore, mockAppInstallStore, isLightTheme = true, deviceInfo = mockDeviceInfo))
 
         verify(mockDismissedCtaDao, never()).insert(DismissedCta(CtaId.DAX_DIALOG_SERP))
     }
 
     @Test
     fun whenCtaShownIfCtaIsMarkedAsReadOnShowThenCtaInsertedInDatabase() = runTest {
-        testee.onCtaShown(OnboardingDaxDialogCta.DaxEndCta(mockOnboardingStore, mockAppInstallStore))
+        testee.onCtaShown(
+            DaxEndContextualCta(
+                mockOnboardingStore,
+                mockAppInstallStore,
+                isLightTheme = true,
+                deviceInfo = mockDeviceInfo,
+            ),
+        )
 
         verify(mockDismissedCtaDao).insert(DismissedCta(CtaId.DAX_END))
     }
@@ -978,7 +1049,6 @@ class CtaViewModelTest {
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO)).thenReturn(true)
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO_VISIT_SITE)).thenReturn(true)
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_END)).thenReturn(true)
-        whenever(mockWidgetCapabilities.supportsAutomaticWidgetAdd).thenReturn(true)
 
         val value = testee.refreshCta(
             coroutineRule.testDispatcher,
@@ -986,7 +1056,7 @@ class CtaViewModelTest {
             detectedRefreshPatterns = detectedRefreshPatterns,
             brokenSitePromptUrl = null,
         )
-        assertTrue(value is DaxBubbleCta.DaxSubscriptionCta)
+        assertTrue(value is DaxSubscriptionBubbleCta)
     }
 
     @Test
@@ -1000,7 +1070,6 @@ class CtaViewModelTest {
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO)).thenReturn(true)
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO_VISIT_SITE)).thenReturn(true)
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_END)).thenReturn(true)
-        whenever(mockWidgetCapabilities.supportsAutomaticWidgetAdd).thenReturn(true)
 
         val value = testee.refreshCta(
             coroutineRule.testDispatcher,
@@ -1008,8 +1077,8 @@ class CtaViewModelTest {
             detectedRefreshPatterns = detectedRefreshPatterns,
             brokenSitePromptUrl = null,
         )
-        assertTrue(value is DaxBubbleCta.DaxSubscriptionCta)
-        assertTrue((value as DaxBubbleCta.DaxSubscriptionCta).isFreeTrialCopy)
+        assertTrue(value is DaxSubscriptionBubbleCta)
+        assertTrue((value as DaxSubscriptionBubbleCta).isFreeTrialCopy)
     }
 
     @Test
@@ -1069,8 +1138,6 @@ class CtaViewModelTest {
         whenever(mockSubscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.UNKNOWN)
         whenever(mockExtendedOnboardingFeatureToggles.privacyProCta()).thenReturn(mockEnabledToggle)
         whenever(mockExtendedOnboardingFeatureToggles.freeTrialCopy()).thenReturn(mockDisabledToggle)
-        whenever(mockOnboardingBrandDesignUpdateToggles.self()).thenReturn(mockDisabledToggle)
-        whenever(mockOnboardingBrandDesignUpdateToggles.brandDesignUpdate()).thenReturn(mockDisabledToggle)
 
         val value = testee.refreshCta(
             coroutineRule.testDispatcher,
@@ -1078,11 +1145,11 @@ class CtaViewModelTest {
             detectedRefreshPatterns = detectedRefreshPatterns,
             brokenSitePromptUrl = null,
         )
-        assertTrue(value is DaxBubbleCta.DaxSubscriptionCta)
+        assertTrue(value is DaxSubscriptionBubbleCta)
     }
 
     @Test
-    fun whenDuckAiOnboardingFlowAndDuckAiEndNotShownThenRefreshCtaOnHomeSuppressedEvenIfSubscriptionAvailable() = runTest {
+    fun whenDuckAiOnboardingFlowAndDuckAiEndNotShownThenRefreshCtaOnHomeShowsDuckAiEndEvenIfSubscriptionAvailable() = runTest {
         givenDaxOnboardingActive()
         givenDuckAiOnboardingFlowArmed()
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_DUCK_AI_FIRE_BUTTON)).thenReturn(true)
@@ -1097,7 +1164,7 @@ class CtaViewModelTest {
             detectedRefreshPatterns = detectedRefreshPatterns,
             brokenSitePromptUrl = null,
         )
-        assertNull(value)
+        assertTrue(value is DaxDuckAiEndBubbleCta)
     }
 
     @Test
@@ -1117,8 +1184,7 @@ class CtaViewModelTest {
             detectedRefreshPatterns = detectedRefreshPatterns,
             brokenSitePromptUrl = null,
         )
-        assertFalse(value is DaxBubbleCta.DaxSubscriptionCta)
-        assertFalse(value is DaxSubscriptionBrandDesignUpdateBubbleCta)
+        assertFalse(value is DaxSubscriptionBubbleCta)
     }
 
     @Test
@@ -1143,7 +1209,6 @@ class CtaViewModelTest {
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO)).thenReturn(true)
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO_VISIT_SITE)).thenReturn(true)
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_END)).thenReturn(true)
-        whenever(mockWidgetCapabilities.supportsAutomaticWidgetAdd).thenReturn(true)
 
         val value = testee.refreshCta(
             coroutineRule.testDispatcher,
@@ -1151,7 +1216,7 @@ class CtaViewModelTest {
             detectedRefreshPatterns = detectedRefreshPatterns,
             brokenSitePromptUrl = null,
         )
-        assertFalse(value is DaxBubbleCta.DaxSubscriptionCta)
+        assertFalse(value is DaxSubscriptionBubbleCta)
     }
 
     @Test
@@ -1220,9 +1285,9 @@ class CtaViewModelTest {
             site = site,
             detectedRefreshPatterns = detectedRefreshPatterns,
             brokenSitePromptUrl = null,
-        ) as OnboardingDaxDialogCta
+        ) as DaxMainNetworkContextualCta
 
-        assertTrue(value is OnboardingDaxDialogCta.DaxMainNetworkCta)
+        assertTrue(value is DaxMainNetworkContextualCta)
     }
 
     @Test
@@ -1239,6 +1304,310 @@ class CtaViewModelTest {
             brokenSitePromptUrl = null,
         )
         assertNull(value)
+    }
+
+    @Test
+    fun whenRefreshCtaThenContextualOnboardingTimeLimitIsChecked() = runTest {
+        givenDaxOnboardingActive()
+
+        testee.refreshCta(
+            coroutineRule.testDispatcher,
+            isBrowserShowing = false,
+            detectedRefreshPatterns = detectedRefreshPatterns,
+            brokenSitePromptUrl = null,
+        )
+
+        assertEquals(1, fakeContextualOnboardingTimeLimit.timeLimitChecks)
+    }
+
+    @Test
+    fun whenOnboardingEndedByTimeLimitAndTrackersBlockedNotShownThenReturnTrackersBlockedCta() = runTest {
+        givenOnboardingEndedByTimeLimit()
+
+        val value = testee.refreshCta(
+            coroutineRule.testDispatcher,
+            isBrowserShowing = true,
+            site = siteWithBlockedTrackers(),
+            detectedRefreshPatterns = detectedRefreshPatterns,
+            brokenSitePromptUrl = null,
+        )
+
+        assertTrue(value is DaxTrackersBlockedContextualCta)
+    }
+
+    @Test
+    fun whenOnboardingEndedByTimeLimitAndTrackersBlockedAlreadyShownThenReturnNull() = runTest {
+        givenOnboardingEndedByTimeLimit()
+        whenever(mockDismissedCtaDao.exists(CtaId.DAX_DIALOG_TRACKERS_FOUND)).thenReturn(true)
+
+        val value = testee.refreshCta(
+            coroutineRule.testDispatcher,
+            isBrowserShowing = true,
+            site = siteWithBlockedTrackers(),
+            detectedRefreshPatterns = detectedRefreshPatterns,
+            brokenSitePromptUrl = null,
+        )
+
+        assertNull(value)
+    }
+
+    @Test
+    fun whenOnboardingEndedByTimeLimitAndNoTrackersBlockedThenReturnNull() = runTest {
+        givenOnboardingEndedByTimeLimit()
+
+        val value = testee.refreshCta(
+            coroutineRule.testDispatcher,
+            isBrowserShowing = true,
+            site = site(url = "http://www.wikipedia.com"),
+            detectedRefreshPatterns = detectedRefreshPatterns,
+            brokenSitePromptUrl = null,
+        )
+
+        assertNull(value)
+    }
+
+    @Test
+    fun whenOnboardingEndedByTimeLimitAndTipsHiddenThenTrackersBlockedCtaNotReturned() = runTest {
+        givenOnboardingEndedByTimeLimit()
+        whenever(mockSettingsDataStore.hideTips).thenReturn(true)
+
+        val value = testee.refreshCta(
+            coroutineRule.testDispatcher,
+            isBrowserShowing = true,
+            site = siteWithBlockedTrackers(),
+            detectedRefreshPatterns = detectedRefreshPatterns,
+            brokenSitePromptUrl = null,
+        )
+
+        assertNull(value)
+    }
+
+    @Test
+    fun whenOnboardingEndedByTimeLimitAndContextualCtaSuppressedThenTrackersBlockedCtaNotReturned() = runTest {
+        givenOnboardingEndedByTimeLimit()
+        canShowContextualCta = false
+
+        val value = testee.refreshCta(
+            coroutineRule.testDispatcher,
+            isBrowserShowing = true,
+            site = siteWithBlockedTrackers(),
+            detectedRefreshPatterns = detectedRefreshPatterns,
+            brokenSitePromptUrl = null,
+        )
+
+        assertNull(value)
+    }
+
+    @Test
+    fun whenOnboardingEndedByTimeLimitAndBrokenSitePromptDueThenReturnBrokenSitePrompt() = runTest {
+        givenOnboardingEndedByTimeLimit()
+        whenever(mockBrokenSitePrompt.shouldShowBrokenSitePrompt(any(), any())).thenReturn(true)
+        val site = siteWithBlockedTrackers()
+
+        val value = testee.refreshCta(
+            coroutineRule.testDispatcher,
+            isBrowserShowing = true,
+            site = site,
+            detectedRefreshPatterns = setOf(RefreshPattern.THRICE_IN_20_SECONDS),
+            brokenSitePromptUrl = site.url,
+        )
+
+        assertTrue(value is BrokenSitePromptDialogCta)
+    }
+
+    @Test
+    fun whenOnboardingCompletedByUserAndTrackersBlockedNotShownThenReturnNull() = runTest {
+        givenDaxOnboardingCompleted()
+
+        val value = testee.refreshCta(
+            coroutineRule.testDispatcher,
+            isBrowserShowing = true,
+            site = siteWithBlockedTrackers(),
+            detectedRefreshPatterns = detectedRefreshPatterns,
+            brokenSitePromptUrl = null,
+        )
+
+        assertNull(value)
+    }
+
+    @Test
+    fun whenDuckAiOnboardingFlowActiveOnDuckAiSiteThenReturnDuckAiFireButtonCta() = runTest {
+        givenDaxOnboardingActive()
+        whenever(mockOnboardingStore.isDuckAiOnboardingFlow()).thenReturn(true)
+        whenever(mockDuckChat.isDuckChatUrl(any())).thenReturn(true)
+
+        val value = testee.refreshCta(
+            coroutineRule.testDispatcher,
+            isBrowserShowing = true,
+            site = site(url = "https://duck.ai"),
+            detectedRefreshPatterns = detectedRefreshPatterns,
+            brokenSitePromptUrl = null,
+        )
+
+        assertTrue(value is DaxDuckAiFireButtonContextualCta)
+    }
+
+    @Test
+    fun whenDuckAiOnboardingFlowEndedOnDuckAiSiteThenDuckAiFireButtonCtaNotReturned() = runTest {
+        givenOnboardingEndedByTimeLimit()
+        whenever(mockOnboardingStore.isDuckAiOnboardingFlow()).thenReturn(true)
+        whenever(mockDuckChat.isDuckChatUrl(any())).thenReturn(true)
+
+        val value = testee.refreshCta(
+            coroutineRule.testDispatcher,
+            isBrowserShowing = true,
+            site = site(url = "https://duck.ai"),
+            detectedRefreshPatterns = detectedRefreshPatterns,
+            brokenSitePromptUrl = null,
+        )
+
+        assertNull(value)
+    }
+
+    @Test
+    fun whenDuckAiOnboardingFlowEndedThenDuckAiEndCtaNotReturnedOnHome() = runTest {
+        givenOnboardingEndedByTimeLimit()
+        givenCanShowDuckAiEndCta()
+
+        val value = testee.refreshCta(
+            coroutineRule.testDispatcher,
+            isBrowserShowing = false,
+            detectedRefreshPatterns = detectedRefreshPatterns,
+            brokenSitePromptUrl = null,
+        )
+
+        assertNull(value)
+    }
+
+    @Test
+    fun whenSyncSuggestionIsDueAndNoOnboardingDialogThenNewTabShowsTheSyncSuggestion() = runTest {
+        givenDaxOnboardingCompleted()
+        fakeSyncAfterDeviceTransferPrompt.due = true
+
+        val value = refreshHomeCta()
+
+        assertTrue(value is SyncAfterDeviceTransferBubbleCta)
+    }
+
+    @Test
+    fun whenSyncSuggestionIsNotDueThenNewTabShowsNoCta() = runTest {
+        givenDaxOnboardingCompleted()
+        fakeSyncAfterDeviceTransferPrompt.due = false
+
+        assertNull(refreshHomeCta())
+    }
+
+    @Test
+    fun whenSyncSuggestionIsDueAndAnOnboardingDialogIsDueThenTheOnboardingDialogWins() = runTest {
+        givenDaxOnboardingActive()
+        whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO)).thenReturn(false)
+        fakeSyncAfterDeviceTransferPrompt.due = true
+
+        assertTrue(refreshHomeCta() is DaxTryASearchBubbleCta)
+    }
+
+    @Test
+    fun whenSyncSuggestionIsDueAndTipsAreHiddenThenItStillShows() = runTest {
+        givenDaxOnboardingCompleted()
+        whenever(mockSettingsDataStore.hideTips).thenReturn(true)
+        fakeSyncAfterDeviceTransferPrompt.due = true
+
+        assertTrue(refreshHomeCta() is SyncAfterDeviceTransferBubbleCta)
+    }
+
+    @Test
+    fun whenSyncSuggestionIsDueOnAWebPageThenItIsNotShown() = runTest {
+        givenDaxOnboardingCompleted()
+        fakeSyncAfterDeviceTransferPrompt.due = true
+
+        val value = testee.refreshCta(
+            coroutineRule.testDispatcher,
+            isBrowserShowing = true,
+            site = site(url = "http://www.cnn.com", trackerCount = 1),
+            detectedRefreshPatterns = detectedRefreshPatterns,
+            brokenSitePromptUrl = null,
+        )
+
+        assertFalse(value is SyncAfterDeviceTransferBubbleCta)
+    }
+
+    @Test
+    fun whenSyncSuggestionDismissedThenItIsDismissedForGoodWithoutOnboardingSideEffects() = runTest {
+        givenDaxOnboardingCompleted()
+        fakeSyncAfterDeviceTransferPrompt.due = true
+        val cta = refreshHomeCta()!!
+
+        testee.onUserDismissedCta(cta, viaCloseBtn = true)
+
+        assertTrue(fakeSyncAfterDeviceTransferPrompt.dismissed)
+        assertNull(refreshHomeCta())
+        verify(mockDismissedCtaDao, never()).insert(any())
+        verifyNoInteractions(mockPixel)
+        verifyNoInteractions(mockOnboardingPixelSender)
+    }
+
+    @Test
+    fun whenSyncSuggestionShownThenOnlyItsOnceEverShownPixelIsSentAndItStaysDue() = runTest {
+        givenDaxOnboardingCompleted()
+        fakeSyncAfterDeviceTransferPrompt.due = true
+        val cta = refreshHomeCta()!!
+
+        testee.onCtaShown(cta)
+
+        verify(mockDismissedCtaDao, never()).insert(any())
+        verify(mockPixel).enqueueFire(DEVICE_MIGRATION_SYNC_PROMPT_SHOWN, type = Unique())
+        verifyNoMoreInteractions(mockPixel)
+        verifyNoInteractions(mockOnboardingPixelSender)
+        assertTrue(refreshHomeCta() is SyncAfterDeviceTransferBubbleCta)
+    }
+
+    @Test
+    fun whenSyncSuggestionAcceptedThenItIsNotDismissed() = runTest {
+        givenDaxOnboardingCompleted()
+        fakeSyncAfterDeviceTransferPrompt.due = true
+        val cta = refreshHomeCta()!!
+
+        testee.onUserClickCtaOkButton(cta)
+
+        assertFalse(fakeSyncAfterDeviceTransferPrompt.dismissed)
+    }
+
+    @Test
+    fun whenSyncSuggestionAcceptedThenOnlyItsOnceEverClickPixelIsSent() = runTest {
+        givenDaxOnboardingCompleted()
+        fakeSyncAfterDeviceTransferPrompt.due = true
+        val cta = refreshHomeCta()!!
+
+        testee.onUserClickCtaOkButton(cta)
+
+        verify(mockPixel).enqueueFire(DEVICE_MIGRATION_SYNC_PROMPT_CLICKED, type = Unique())
+        verifyNoMoreInteractions(mockPixel)
+        verifyNoInteractions(mockOnboardingPixelSender)
+    }
+
+    private suspend fun refreshHomeCta(): Cta? = testee.refreshCta(
+        coroutineRule.testDispatcher,
+        isBrowserShowing = false,
+        detectedRefreshPatterns = detectedRefreshPatterns,
+        brokenSitePromptUrl = null,
+    )
+
+    private suspend fun givenOnboardingEndedByTimeLimit() {
+        givenUserIsEstablished()
+        fakeContextualOnboardingTimeLimit.onboardingEndedByTimeLimit = true
+    }
+
+    private fun siteWithBlockedTrackers(): Site {
+        val trackingEvent = TrackingEvent(
+            documentUrl = "test.com",
+            trackerUrl = "test.com",
+            categories = null,
+            entity = TdsEntity("test", "test", 9.0),
+            surrogateId = null,
+            status = TrackerStatus.BLOCKED,
+            type = TrackerType.OTHER,
+        )
+        return site(url = "http://www.cnn.com", trackerCount = 1, events = listOf(trackingEvent))
     }
 
     private suspend fun givenDaxOnboardingActive() {
@@ -1293,7 +1662,17 @@ class CtaViewModelTest {
 
     @Test
     fun whenDaxSubscriptionCtaIsShownThenSubscriptionPromoPluginsAreCalled() = runTest {
-        testee.onCtaShown(DaxBubbleCta.DaxSubscriptionCta(mockOnboardingStore, mockAppInstallStore, isFreeTrialCopy = false))
+        testee.onCtaShown(
+            DaxSubscriptionBubbleCta(
+                mockOnboardingStore,
+                mockAppInstallStore,
+                isLightTheme = true,
+                deviceInfo = mockDeviceInfo,
+                isCustomAiOnboardingFlow = false,
+                isFreeTrialCopy = false,
+                segmentedPath = null,
+            ),
+        )
         verify(mockSubscriptionPromoCtaShownPlugin).onSubscriptionPromoCtaShown()
     }
 
@@ -1304,11 +1683,10 @@ class CtaViewModelTest {
     }
 
     @Test
-    fun whenBrandDesignUpdateToggleEnabledThenReturnBrandDesignUpdateCta() = runTest {
+    fun whenSearchCtaAvailableThenReturnBrandDesignUpdateCta() = runTest {
         givenDaxOnboardingActive()
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO)).thenReturn(false)
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_DIALOG_SERP)).thenReturn(true)
-        whenever(mockOnboardingBrandDesignUpdateToggles.brandDesignUpdate()).thenReturn(mockEnabledToggle)
 
         val value = testee.refreshCta(
             coroutineRule.testDispatcher,
@@ -1316,30 +1694,13 @@ class CtaViewModelTest {
             detectedRefreshPatterns = detectedRefreshPatterns,
             brokenSitePromptUrl = null,
         )
-        assertTrue(value is DaxTryASearchBrandDesignUpdateBubbleCta)
+        assertTrue(value is DaxTryASearchBubbleCta)
     }
 
     @Test
-    fun whenBrandDesignUpdateToggleDisabledThenReturnOldCta() = runTest {
-        givenDaxOnboardingActive()
-        whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO)).thenReturn(false)
-        whenever(mockDismissedCtaDao.exists(CtaId.DAX_DIALOG_SERP)).thenReturn(true)
-        whenever(mockOnboardingBrandDesignUpdateToggles.brandDesignUpdate()).thenReturn(mockDisabledToggle)
-
-        val value = testee.refreshCta(
-            coroutineRule.testDispatcher,
-            isBrowserShowing = false,
-            detectedRefreshPatterns = detectedRefreshPatterns,
-            brokenSitePromptUrl = null,
-        )
-        assertTrue(value is DaxBubbleCta.DaxIntroSearchOptionsCta)
-    }
-
-    @Test
-    fun whenBrandDesignUpdateToggleEnabledThenReturnVisitSiteBrandDesignUpdateCta() = runTest {
+    fun whenVisitSiteCtaAvailableThenReturnVisitSiteBrandDesignUpdateCta() = runTest {
         givenDaxOnboardingActive()
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO)).thenReturn(true)
-        whenever(mockOnboardingBrandDesignUpdateToggles.brandDesignUpdate()).thenReturn(mockEnabledToggle)
 
         val value = testee.refreshCta(
             coroutineRule.testDispatcher,
@@ -1347,99 +1708,15 @@ class CtaViewModelTest {
             detectedRefreshPatterns = detectedRefreshPatterns,
             brokenSitePromptUrl = null,
         )
-        assertTrue(value is DaxVisitSiteOptionsBrandDesignUpdateBubbleCta)
+        assertTrue(value is DaxVisitSiteOptionsBubbleCta)
     }
 
     @Test
-    fun whenOnboardingImprovementsDisabledThenVisitSiteBrandCtaHasFlagFalse() = runTest {
-        givenDaxOnboardingActive()
-        whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO)).thenReturn(true)
-        whenever(mockOnboardingBrandDesignUpdateToggles.brandDesignUpdate()).thenReturn(mockEnabledToggle)
-        whenever(mockOnboardingBrandDesignUpdateToggles.onboardingImprovements()).thenReturn(mockDisabledToggle)
-
-        val value = testee.refreshCta(
-            coroutineRule.testDispatcher,
-            isBrowserShowing = false,
-            detectedRefreshPatterns = detectedRefreshPatterns,
-            brokenSitePromptUrl = null,
-        )
-        assertTrue(value is DaxVisitSiteOptionsBrandDesignUpdateBubbleCta)
-        assertFalse((value as DaxVisitSiteOptionsBrandDesignUpdateBubbleCta).onboardingImprovementsEnabled)
-    }
-
-    @Test
-    fun whenOnboardingImprovementsEnabledThenVisitSiteBrandCtaHasFlagTrue() = runTest {
-        givenDaxOnboardingActive()
-        whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO)).thenReturn(true)
-        whenever(mockOnboardingBrandDesignUpdateToggles.brandDesignUpdate()).thenReturn(mockEnabledToggle)
-        whenever(mockOnboardingBrandDesignUpdateToggles.onboardingImprovements()).thenReturn(mockEnabledToggle)
-
-        val value = testee.refreshCta(
-            coroutineRule.testDispatcher,
-            isBrowserShowing = false,
-            detectedRefreshPatterns = detectedRefreshPatterns,
-            brokenSitePromptUrl = null,
-        )
-        assertTrue(value is DaxVisitSiteOptionsBrandDesignUpdateBubbleCta)
-        assertTrue((value as DaxVisitSiteOptionsBrandDesignUpdateBubbleCta).onboardingImprovementsEnabled)
-    }
-
-    @Test
-    fun whenOnboardingImprovementsV2DisabledThenVisitSiteBrandCtaHasV2FlagFalse() = runTest {
-        givenDaxOnboardingActive()
-        whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO)).thenReturn(true)
-        whenever(mockOnboardingBrandDesignUpdateToggles.brandDesignUpdate()).thenReturn(mockEnabledToggle)
-        whenever(mockOnboardingBrandDesignUpdateToggles.onboardingImprovementsV2()).thenReturn(mockDisabledToggle)
-
-        val value = testee.refreshCta(
-            coroutineRule.testDispatcher,
-            isBrowserShowing = false,
-            detectedRefreshPatterns = detectedRefreshPatterns,
-            brokenSitePromptUrl = null,
-        )
-        assertTrue(value is DaxVisitSiteOptionsBrandDesignUpdateBubbleCta)
-        assertFalse((value as DaxVisitSiteOptionsBrandDesignUpdateBubbleCta).onboardingImprovementsV2Enabled)
-    }
-
-    @Test
-    fun whenOnboardingImprovementsV2EnabledThenVisitSiteBrandCtaHasV2FlagTrue() = runTest {
-        givenDaxOnboardingActive()
-        whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO)).thenReturn(true)
-        whenever(mockOnboardingBrandDesignUpdateToggles.brandDesignUpdate()).thenReturn(mockEnabledToggle)
-        whenever(mockOnboardingBrandDesignUpdateToggles.onboardingImprovementsV2()).thenReturn(mockEnabledToggle)
-
-        val value = testee.refreshCta(
-            coroutineRule.testDispatcher,
-            isBrowserShowing = false,
-            detectedRefreshPatterns = detectedRefreshPatterns,
-            brokenSitePromptUrl = null,
-        )
-        assertTrue(value is DaxVisitSiteOptionsBrandDesignUpdateBubbleCta)
-        assertTrue((value as DaxVisitSiteOptionsBrandDesignUpdateBubbleCta).onboardingImprovementsV2Enabled)
-    }
-
-    @Test
-    fun whenBrandDesignUpdateToggleDisabledThenReturnVisitSiteLegacyCta() = runTest {
-        givenDaxOnboardingActive()
-        whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO)).thenReturn(true)
-        whenever(mockOnboardingBrandDesignUpdateToggles.brandDesignUpdate()).thenReturn(mockDisabledToggle)
-
-        val value = testee.refreshCta(
-            coroutineRule.testDispatcher,
-            isBrowserShowing = false,
-            detectedRefreshPatterns = detectedRefreshPatterns,
-            brokenSitePromptUrl = null,
-        )
-        assertTrue(value is DaxBubbleCta.DaxIntroVisitSiteOptionsCta)
-    }
-
-    @Test
-    fun whenBrandDesignUpdateToggleEnabledAndEndCtaConditionsMetThenReturnEndBrandDesignUpdateCta() = runTest {
+    fun whenEndCtaConditionsMetThenReturnEndBrandDesignUpdateCta() = runTest {
         givenDaxOnboardingActive()
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO)).thenReturn(true)
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO_VISIT_SITE)).thenReturn(true)
         givenAtLeastOneDaxDialogCtaShown()
-        whenever(mockOnboardingBrandDesignUpdateToggles.brandDesignUpdate()).thenReturn(mockEnabledToggle)
 
         val value = testee.refreshCta(
             coroutineRule.testDispatcher,
@@ -1447,7 +1724,7 @@ class CtaViewModelTest {
             detectedRefreshPatterns = detectedRefreshPatterns,
             brokenSitePromptUrl = null,
         )
-        assertTrue(value is DaxEndBrandDesignUpdateBubbleCta)
+        assertTrue(value is DaxEndBubbleCta)
     }
 
     @Test
@@ -1456,7 +1733,6 @@ class CtaViewModelTest {
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO)).thenReturn(true)
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO_VISIT_SITE)).thenReturn(true)
         givenAtLeastOneDaxDialogCtaShown()
-        whenever(mockOnboardingBrandDesignUpdateToggles.brandDesignUpdate()).thenReturn(mockEnabledToggle)
         whenever(mockOnboardingStore.getSegmentedPathWithAiInput()).thenReturn(DownloadReasonSelection.SEARCH)
 
         val value = testee.refreshCta(
@@ -1466,7 +1742,7 @@ class CtaViewModelTest {
             brokenSitePromptUrl = null,
         )
 
-        assertEquals(DownloadReasonSelection.SEARCH, (value as DaxEndBrandDesignUpdateBubbleCta).segmentedPathWithAiInput)
+        assertEquals(DownloadReasonSelection.SEARCH, (value as DaxEndBubbleCta).segmentedPathWithAiInput)
         verify(mockDuckChat).setInputScreenUserSetting(true)
     }
 
@@ -1476,7 +1752,6 @@ class CtaViewModelTest {
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO)).thenReturn(true)
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO_VISIT_SITE)).thenReturn(true)
         givenAtLeastOneDaxDialogCtaShown()
-        whenever(mockOnboardingBrandDesignUpdateToggles.brandDesignUpdate()).thenReturn(mockEnabledToggle)
         whenever(mockOnboardingStore.getSegmentedPathWithAiInput()).thenReturn(DownloadReasonSelection.AI_CHAT)
 
         val value = testee.refreshCta(
@@ -1486,7 +1761,7 @@ class CtaViewModelTest {
             brokenSitePromptUrl = null,
         )
 
-        value as DaxEndBrandDesignUpdateBubbleCta
+        value as DaxEndBubbleCta
         assertEquals(DownloadReasonSelection.AI_CHAT, value.segmentedPathWithAiInput)
         // The AI path's own copy lives on the Duck.ai End CTA, which it reaches by submitting a chat.
         assertEquals(R.string.onboardingEndDaxDialogDescription, value.description)
@@ -1499,7 +1774,6 @@ class CtaViewModelTest {
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO)).thenReturn(true)
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO_VISIT_SITE)).thenReturn(true)
         givenAtLeastOneDaxDialogCtaShown()
-        whenever(mockOnboardingBrandDesignUpdateToggles.brandDesignUpdate()).thenReturn(mockEnabledToggle)
         whenever(mockOnboardingStore.getSegmentedPathWithAiInput()).thenReturn(null)
 
         val value = testee.refreshCta(
@@ -1509,29 +1783,12 @@ class CtaViewModelTest {
             brokenSitePromptUrl = null,
         )
 
-        assertNull((value as DaxEndBrandDesignUpdateBubbleCta).segmentedPathWithAiInput)
+        assertNull((value as DaxEndBubbleCta).segmentedPathWithAiInput)
         verify(mockDuckChat, never()).setInputScreenUserSetting(any())
     }
 
     @Test
-    fun whenBrandDesignUpdateToggleDisabledAndEndCtaConditionsMetThenReturnLegacyEndCta() = runTest {
-        givenDaxOnboardingActive()
-        whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO)).thenReturn(true)
-        whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO_VISIT_SITE)).thenReturn(true)
-        givenAtLeastOneDaxDialogCtaShown()
-        whenever(mockOnboardingBrandDesignUpdateToggles.brandDesignUpdate()).thenReturn(mockDisabledToggle)
-
-        val value = testee.refreshCta(
-            coroutineRule.testDispatcher,
-            isBrowserShowing = false,
-            detectedRefreshPatterns = detectedRefreshPatterns,
-            brokenSitePromptUrl = null,
-        )
-        assertTrue(value is DaxBubbleCta.DaxEndCta)
-    }
-
-    @Test
-    fun whenBrandDesignUpdateEnabledAndSubscriptionCtaThenReturnBrandDesignSubscriptionCta() = runTest {
+    fun whenSubscriptionCtaAvailableThenReturnBrandDesignSubscriptionCta() = runTest {
         givenDaxOnboardingActive()
         whenever(mockSubscriptions.isEligible()).thenReturn(true)
         whenever(mockSubscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.UNKNOWN)
@@ -1540,8 +1797,6 @@ class CtaViewModelTest {
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO)).thenReturn(true)
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO_VISIT_SITE)).thenReturn(true)
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_END)).thenReturn(true)
-        whenever(mockWidgetCapabilities.supportsAutomaticWidgetAdd).thenReturn(true)
-        whenever(mockOnboardingBrandDesignUpdateToggles.brandDesignUpdate()).thenReturn(mockEnabledToggle)
 
         val value = testee.refreshCta(
             coroutineRule.testDispatcher,
@@ -1549,7 +1804,7 @@ class CtaViewModelTest {
             detectedRefreshPatterns = detectedRefreshPatterns,
             brokenSitePromptUrl = null,
         )
-        assertTrue(value is DaxSubscriptionBrandDesignUpdateBubbleCta)
+        assertTrue(value is DaxSubscriptionBubbleCta)
     }
 
     @Test
@@ -1562,8 +1817,6 @@ class CtaViewModelTest {
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO)).thenReturn(true)
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO_VISIT_SITE)).thenReturn(true)
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_END)).thenReturn(true)
-        whenever(mockWidgetCapabilities.supportsAutomaticWidgetAdd).thenReturn(true)
-        whenever(mockOnboardingBrandDesignUpdateToggles.brandDesignUpdate()).thenReturn(mockEnabledToggle)
         whenever(mockOnboardingStore.getSegmentedPathWithAiInput()).thenReturn(DownloadReasonSelection.AI_CHAT)
 
         val value = testee.refreshCta(
@@ -1575,30 +1828,8 @@ class CtaViewModelTest {
 
         assertEquals(
             R.string.onboardingPrivacyProCustomAiFlowDaxDialogDescription,
-            (value as DaxSubscriptionBrandDesignUpdateBubbleCta).description,
+            (value as DaxSubscriptionBubbleCta).description,
         )
-    }
-
-    @Test
-    fun whenBrandDesignUpdateDisabledAndSubscriptionCtaThenReturnLegacySubscriptionCta() = runTest {
-        givenDaxOnboardingActive()
-        whenever(mockSubscriptions.isEligible()).thenReturn(true)
-        whenever(mockSubscriptions.getSubscriptionStatus()).thenReturn(SubscriptionStatus.UNKNOWN)
-        whenever(mockExtendedOnboardingFeatureToggles.privacyProCta()).thenReturn(mockEnabledToggle)
-        whenever(mockExtendedOnboardingFeatureToggles.freeTrialCopy()).thenReturn(mockDisabledToggle)
-        whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO)).thenReturn(true)
-        whenever(mockDismissedCtaDao.exists(CtaId.DAX_INTRO_VISIT_SITE)).thenReturn(true)
-        whenever(mockDismissedCtaDao.exists(CtaId.DAX_END)).thenReturn(true)
-        whenever(mockWidgetCapabilities.supportsAutomaticWidgetAdd).thenReturn(true)
-        whenever(mockOnboardingBrandDesignUpdateToggles.brandDesignUpdate()).thenReturn(mockDisabledToggle)
-
-        val value = testee.refreshCta(
-            coroutineRule.testDispatcher,
-            isBrowserShowing = false,
-            detectedRefreshPatterns = detectedRefreshPatterns,
-            brokenSitePromptUrl = null,
-        )
-        assertTrue(value is DaxBubbleCta.DaxSubscriptionCta)
     }
 
     @Test
@@ -1720,22 +1951,12 @@ class CtaViewModelTest {
             detectedRefreshPatterns = detectedRefreshPatterns,
             brokenSitePromptUrl = null,
         )
-        assertFalse(value is DaxBubbleCta.DaxSubscriptionCta)
+        assertFalse(value is DaxSubscriptionBubbleCta)
     }
 
     @Test
-    fun whenPrepareDuckAiEndCtaAndEligibleAndBrandDesignDisabledThenReturnsLegacyVariant() = runTest {
+    fun whenPrepareDuckAiEndCtaAndEligibleThenReturnsBrandDesignVariant() = runTest {
         givenCanShowDuckAiEndCta()
-
-        val result = testee.prepareAndMarkDuckAiEndCtaForInputScreen()
-
-        assertEquals(DuckAiOnboardingEndCtaVariant.LEGACY, result)
-    }
-
-    @Test
-    fun whenPrepareDuckAiEndCtaAndEligibleAndBrandDesignEnabledThenReturnsBrandDesignVariant() = runTest {
-        givenCanShowDuckAiEndCta()
-        whenever(mockOnboardingBrandDesignUpdateToggles.brandDesignUpdate()).thenReturn(mockEnabledToggle)
 
         val result = testee.prepareAndMarkDuckAiEndCtaForInputScreen()
 
@@ -1821,13 +2042,12 @@ class CtaViewModelTest {
         verify(mockDuckChat, never()).setInputScreenUserSetting(any())
     }
 
-    // region DAX_DUCK_AI_END home bubble (nativeInputField path)
+    // region DAX_DUCK_AI_END home bubble
 
     @Test
-    fun whenNativeInputActiveAndCanShowDuckAiEndCtaAndBrandDesignOffThenHomeCtaIsLegacyDuckAiEndBubble() = runTest {
+    fun whenCanShowDuckAiEndCtaThenHomeCtaIsBrandDesignBubble() = runTest {
         givenDaxOnboardingActive()
         givenCanShowDuckAiEndCta()
-        showInputScreenFlow.value = false
 
         val cta = testee.refreshCta(
             coroutineRule.testDispatcher,
@@ -1840,28 +2060,9 @@ class CtaViewModelTest {
     }
 
     @Test
-    fun whenNativeInputActiveAndCanShowDuckAiEndCtaAndBrandDesignOnThenHomeCtaIsBrandDesignBubble() = runTest {
-        givenDaxOnboardingActive()
-        givenCanShowDuckAiEndCta()
-        showInputScreenFlow.value = false
-        whenever(mockOnboardingBrandDesignUpdateToggles.brandDesignUpdate()).thenReturn(mockEnabledToggle)
-
-        val cta = testee.refreshCta(
-            coroutineRule.testDispatcher,
-            isBrowserShowing = false,
-            detectedRefreshPatterns = detectedRefreshPatterns,
-            brokenSitePromptUrl = null,
-        )
-
-        assertTrue(cta is DaxDuckAiEndBrandDesignUpdateBubbleCta)
-    }
-
-    @Test
     fun whenCanShowDuckAiEndCtaOnSegmentedAiPathThenHomeCtaCarriesTheAiPath() = runTest {
         givenDaxOnboardingActive()
         givenCanShowDuckAiEndCta()
-        showInputScreenFlow.value = false
-        whenever(mockOnboardingBrandDesignUpdateToggles.brandDesignUpdate()).thenReturn(mockEnabledToggle)
         whenever(mockOnboardingStore.getSegmentedPathWithAiInput()).thenReturn(DownloadReasonSelection.AI_CHAT)
 
         val cta = testee.refreshCta(
@@ -1873,31 +2074,14 @@ class CtaViewModelTest {
 
         assertEquals(
             R.string.aiPathWithToggleEnabledContextualEndDescription,
-            (cta as DaxDuckAiEndBrandDesignUpdateBubbleCta).description,
+            (cta as DaxDuckAiEndBubbleCta).description,
         )
     }
 
     @Test
-    fun whenInputScreenEnabledAndCanShowDuckAiEndCtaThenHomeCtaIsNullSoLegacyInputScreenFlowOwnsIt() = runTest {
+    fun whenCanShowDuckAiEndCtaThenInputScreenUserSettingEnabledJustInTime() = runTest {
         givenDaxOnboardingActive()
         givenCanShowDuckAiEndCta()
-        showInputScreenFlow.value = true
-
-        val cta = testee.refreshCta(
-            coroutineRule.testDispatcher,
-            isBrowserShowing = false,
-            detectedRefreshPatterns = detectedRefreshPatterns,
-            brokenSitePromptUrl = null,
-        )
-
-        assertNull(cta)
-    }
-
-    @Test
-    fun whenNativeInputActiveAndCanShowDuckAiEndCtaThenInputScreenUserSettingEnabledJustInTime() = runTest {
-        givenDaxOnboardingActive()
-        givenCanShowDuckAiEndCta()
-        showInputScreenFlow.value = false
 
         testee.refreshCta(
             coroutineRule.testDispatcher,
@@ -1910,29 +2094,20 @@ class CtaViewModelTest {
     }
 
     @Test
-    fun whenInputScreenEnabledAndCanShowDuckAiEndCtaThenGetHomeCtaDoesNotApplyInputScreenUserSetting() = runTest {
-        givenDaxOnboardingActive()
-        givenCanShowDuckAiEndCta()
-        showInputScreenFlow.value = true
-
-        testee.refreshCta(
-            coroutineRule.testDispatcher,
-            isBrowserShowing = false,
-            detectedRefreshPatterns = detectedRefreshPatterns,
-            brokenSitePromptUrl = null,
-        )
-
-        // The legacy input-screen path applies the toggle in prepareAndMarkDuckAiEndCtaForInputScreen, not here.
-        verify(mockDuckChat, never()).setInputScreenUserSetting(any())
-    }
-
-    @Test
     fun whenDaxDuckAiEndBubbleCtaShownThenCtaInsertedAndStageCompletes() = runTest {
         givenDaxOnboardingActive()
         whenever(mockDismissedCtaDao.exists(any())).thenReturn(true)
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_DUCK_AI_END)).thenReturn(false)
 
-        val cta = DaxDuckAiEndBubbleCta(mockOnboardingStore, mockAppInstallStore)
+        val cta =
+            DaxDuckAiEndBubbleCta(
+                mockOnboardingStore,
+                mockAppInstallStore,
+                isLightTheme = true,
+                deviceInfo = mockDeviceInfo,
+                isCustomAiOnboardingFlow = false,
+                segmentedPath = null,
+            )
         testee.onCtaShown(cta)
 
         verify(mockDismissedCtaDao).insert(DismissedCta(CtaId.DAX_DUCK_AI_END))
@@ -1944,14 +2119,13 @@ class CtaViewModelTest {
         whenever(mockDismissedCtaDao.exists(any())).thenReturn(true)
         whenever(mockDismissedCtaDao.exists(CtaId.DAX_DUCK_AI_END)).thenReturn(false)
 
-        val cta = DaxDuckAiEndBrandDesignUpdateBubbleCta(
+        val cta = DaxDuckAiEndBubbleCta(
             onboardingStore = mockOnboardingStore,
             appInstallStore = mockAppInstallStore,
             isLightTheme = true,
             deviceInfo = mockDeviceInfo,
             isCustomAiOnboardingFlow = false,
             segmentedPath = null,
-            onboardingImprovementsV2Enabled = true,
         )
         testee.onCtaShown(cta)
 
@@ -1960,56 +2134,52 @@ class CtaViewModelTest {
 
     @Test
     fun whenDaxDuckAiEndBrandDesignBubbleCtaCustomAiOnboardingFlowThenDescriptionIsCustomAi() {
-        val cta = DaxDuckAiEndBrandDesignUpdateBubbleCta(
+        val cta = DaxDuckAiEndBubbleCta(
             onboardingStore = mockOnboardingStore,
             appInstallStore = mockAppInstallStore,
             isLightTheme = true,
             deviceInfo = mockDeviceInfo,
             isCustomAiOnboardingFlow = true,
             segmentedPath = null,
-            onboardingImprovementsV2Enabled = true,
         )
         assertEquals(R.string.onboardingEndCustomAiFlowDaxDialogDescription, cta.description)
     }
 
     @Test
     fun whenDaxDuckAiEndBrandDesignBubbleCtaOnSegmentedAiPathThenDescriptionIsAiPath() {
-        val cta = DaxDuckAiEndBrandDesignUpdateBubbleCta(
+        val cta = DaxDuckAiEndBubbleCta(
             onboardingStore = mockOnboardingStore,
             appInstallStore = mockAppInstallStore,
             isLightTheme = true,
             deviceInfo = mockDeviceInfo,
             isCustomAiOnboardingFlow = false,
             segmentedPath = DownloadReasonSelection.AI_CHAT,
-            onboardingImprovementsV2Enabled = true,
         )
         assertEquals(R.string.aiPathWithToggleEnabledContextualEndDescription, cta.description)
     }
 
     @Test
     fun whenDaxDuckAiEndBrandDesignBubbleCtaOnSegmentedSearchPathThenDescriptionIsStandard() {
-        val cta = DaxDuckAiEndBrandDesignUpdateBubbleCta(
+        val cta = DaxDuckAiEndBubbleCta(
             onboardingStore = mockOnboardingStore,
             appInstallStore = mockAppInstallStore,
             isLightTheme = true,
             deviceInfo = mockDeviceInfo,
             isCustomAiOnboardingFlow = false,
             segmentedPath = DownloadReasonSelection.SEARCH,
-            onboardingImprovementsV2Enabled = true,
         )
         assertEquals(R.string.onboardingDuckAiEndCtaDescription, cta.description)
     }
 
     @Test
     fun whenDaxDuckAiEndBrandDesignBubbleCtaStandardFlowThenDescriptionIsStandard() {
-        val cta = DaxDuckAiEndBrandDesignUpdateBubbleCta(
+        val cta = DaxDuckAiEndBubbleCta(
             onboardingStore = mockOnboardingStore,
             appInstallStore = mockAppInstallStore,
             isLightTheme = true,
             deviceInfo = mockDeviceInfo,
             isCustomAiOnboardingFlow = false,
             segmentedPath = null,
-            onboardingImprovementsV2Enabled = true,
         )
         assertEquals(R.string.onboardingDuckAiEndCtaDescription, cta.description)
     }
@@ -2050,7 +2220,7 @@ class CtaViewModelTest {
 
     @Test
     fun whenBrandDesignContextualCtaShownThenOnboardingShownPixelFired() = runTest {
-        val cta = DaxSerpBrandDesignUpdateContextualCta(mockOnboardingStore, mockAppInstallStore, isLightTheme = true, deviceInfo = mockDeviceInfo)
+        val cta = DaxSerpContextualCta(mockOnboardingStore, mockAppInstallStore, isLightTheme = true, deviceInfo = mockDeviceInfo)
 
         testee.onCtaShown(cta)
 
@@ -2058,15 +2228,15 @@ class CtaViewModelTest {
     }
 
     @Test
-    fun whenLegacyCtaShownThenNoOnboardingPixelFired() = runTest {
-        testee.onCtaShown(DaxBubbleCta.DaxIntroSearchOptionsCta(mockOnboardingStore, mockAppInstallStore))
+    fun whenTryASearchBubbleCtaShownThenOnboardingShownPixelFired() = runTest {
+        testee.onCtaShown(DaxTryASearchBubbleCta(mockOnboardingStore, mockAppInstallStore, isLightTheme = true, deviceInfo = mockDeviceInfo))
 
-        verifyNoInteractions(mockOnboardingPixelSender)
+        verify(mockOnboardingPixelSender).fireContextual(ONBOARDING_SEARCH, OnboardingPixelAction.Shown)
     }
 
     @Test
     fun whenBrandDesignSerpOkClickedThenClickedEngageFired() = runTest {
-        val cta = DaxSerpBrandDesignUpdateContextualCta(mockOnboardingStore, mockAppInstallStore, isLightTheme = true, deviceInfo = mockDeviceInfo)
+        val cta = DaxSerpContextualCta(mockOnboardingStore, mockAppInstallStore, isLightTheme = true, deviceInfo = mockDeviceInfo)
 
         testee.onUserClickCtaOkButton(cta)
 
@@ -2075,7 +2245,7 @@ class CtaViewModelTest {
 
     @Test
     fun whenBrandDesignSerpDismissedNotViaCloseBtnThenNoOnboardingPixelFired() = runTest {
-        val cta = DaxSerpBrandDesignUpdateContextualCta(mockOnboardingStore, mockAppInstallStore, isLightTheme = true, deviceInfo = mockDeviceInfo)
+        val cta = DaxSerpContextualCta(mockOnboardingStore, mockAppInstallStore, isLightTheme = true, deviceInfo = mockDeviceInfo)
 
         testee.onUserDismissedCta(cta)
 
@@ -2084,7 +2254,7 @@ class CtaViewModelTest {
 
     @Test
     fun whenBrandDesignSerpDismissedViaCloseBtnThenClickedDismissFired() = runTest {
-        val cta = DaxSerpBrandDesignUpdateContextualCta(mockOnboardingStore, mockAppInstallStore, isLightTheme = true, deviceInfo = mockDeviceInfo)
+        val cta = DaxSerpContextualCta(mockOnboardingStore, mockAppInstallStore, isLightTheme = true, deviceInfo = mockDeviceInfo)
 
         testee.onUserDismissedCta(cta, viaCloseBtn = true)
 
@@ -2094,7 +2264,7 @@ class CtaViewModelTest {
     @Test
     fun whenContextualFireButtonEngagedThenClickedEngageFired() = runTest {
         val cta =
-            DaxFireButtonBrandDesignUpdateContextualCta(mockOnboardingStore, mockAppInstallStore, isLightTheme = true, deviceInfo = mockDeviceInfo)
+            DaxFireButtonContextualCta(mockOnboardingStore, mockAppInstallStore, isLightTheme = true, deviceInfo = mockDeviceInfo)
 
         testee.onContextualFireButtonEngaged(cta)
 
@@ -2104,7 +2274,7 @@ class CtaViewModelTest {
     @Test
     fun whenContextualSiteLinkTappedForSiteSuggestionsContextualCtaThenSuggestionClickedCustomFired() = runTest {
         val cta =
-            DaxSiteSuggestionsBrandDesignUpdateContextualCta(
+            DaxSiteSuggestionsContextualCta(
                 mockOnboardingStore,
                 mockAppInstallStore,
                 isLightTheme = true,
@@ -2118,7 +2288,7 @@ class CtaViewModelTest {
 
     @Test
     fun whenContextualSiteLinkTappedForUnrelatedCtaThenNoPixelFired() = runTest {
-        val cta = DaxSerpBrandDesignUpdateContextualCta(mockOnboardingStore, mockAppInstallStore, isLightTheme = true, deviceInfo = mockDeviceInfo)
+        val cta = DaxSerpContextualCta(mockOnboardingStore, mockAppInstallStore, isLightTheme = true, deviceInfo = mockDeviceInfo)
 
         testee.onContextualSiteLinkTapped(cta)
 
@@ -2128,7 +2298,7 @@ class CtaViewModelTest {
     @Test
     fun whenContextualTrackersBlockedShieldEngagedForTrackersBlockedCtaThenClickedEngageFired() = runTest {
         val cta =
-            DaxTrackersBlockedBrandDesignUpdateContextualCta(
+            DaxTrackersBlockedContextualCta(
                 mockOnboardingStore,
                 mockAppInstallStore,
                 emptyList(),
@@ -2145,7 +2315,7 @@ class CtaViewModelTest {
     @Test
     fun whenContextualTrackersBlockedShieldEngagedForMainNetworkCtaThenClickedEngageFired() = runTest {
         val cta =
-            DaxMainNetworkBrandDesignUpdateContextualCta(
+            DaxMainNetworkContextualCta(
                 mockOnboardingStore,
                 mockAppInstallStore,
                 "network",
@@ -2162,7 +2332,7 @@ class CtaViewModelTest {
     @Test
     fun whenContextualTrackersBlockedShieldEngagedForNoTrackersCtaThenClickedEngageFired() = runTest {
         val cta =
-            DaxNoTrackersBrandDesignUpdateContextualCta(mockOnboardingStore, mockAppInstallStore, isLightTheme = true, deviceInfo = mockDeviceInfo)
+            DaxNoTrackersContextualCta(mockOnboardingStore, mockAppInstallStore, isLightTheme = true, deviceInfo = mockDeviceInfo)
 
         testee.onContextualTrackersBlockedShieldEngaged(cta)
 
@@ -2171,7 +2341,7 @@ class CtaViewModelTest {
 
     @Test
     fun whenContextualTrackersBlockedShieldEngagedForUnrelatedCtaThenNoPixelFired() = runTest {
-        val cta = DaxSerpBrandDesignUpdateContextualCta(mockOnboardingStore, mockAppInstallStore, isLightTheme = true, deviceInfo = mockDeviceInfo)
+        val cta = DaxSerpContextualCta(mockOnboardingStore, mockAppInstallStore, isLightTheme = true, deviceInfo = mockDeviceInfo)
 
         testee.onContextualTrackersBlockedShieldEngaged(cta)
 
@@ -2181,7 +2351,7 @@ class CtaViewModelTest {
     @Test
     fun whenBrandDesignDuckAiFireButtonCtaShownThenOnboardingShownPixelFired() = runTest {
         val cta =
-            DaxDuckAiFireButtonBrandDesignUpdateContextualCta(
+            DaxDuckAiFireButtonContextualCta(
                 mockOnboardingStore,
                 mockAppInstallStore,
                 isLightTheme = true,
@@ -2196,7 +2366,7 @@ class CtaViewModelTest {
     @Test
     fun whenContextualDuckAiFireButtonEngagedThenClickedEngageFired() = runTest {
         val cta =
-            DaxDuckAiFireButtonBrandDesignUpdateContextualCta(
+            DaxDuckAiFireButtonContextualCta(
                 mockOnboardingStore,
                 mockAppInstallStore,
                 isLightTheme = true,
@@ -2211,7 +2381,7 @@ class CtaViewModelTest {
     @Test
     fun whenContextualDuckAiFireButtonDismissedNotViaCloseBtnThenNoOnboardingPixelFired() = runTest {
         val cta =
-            DaxDuckAiFireButtonBrandDesignUpdateContextualCta(
+            DaxDuckAiFireButtonContextualCta(
                 mockOnboardingStore,
                 mockAppInstallStore,
                 isLightTheme = true,
@@ -2226,7 +2396,7 @@ class CtaViewModelTest {
     @Test
     fun whenContextualSearchSubmittedWithCustomQueryThenSuggestionClickedCustomFired() = runTest {
         whenever(mockOnboardingStore.getSearchOptions()).thenReturn(emptyList())
-        val cta = DaxTryASearchBrandDesignUpdateBubbleCta(mockOnboardingStore, mockAppInstallStore, true, mockDeviceInfo)
+        val cta = DaxTryASearchBubbleCta(mockOnboardingStore, mockAppInstallStore, true, mockDeviceInfo)
 
         testee.onContextualSearchSubmitted(cta, "my own search")
 
@@ -2239,7 +2409,7 @@ class CtaViewModelTest {
         whenever(mockOnboardingStore.getSearchOptions()).thenReturn(
             listOf(DaxBubbleCta.DaxDialogIntroOption(optionText = "How to play guitar", iconRes = 0, link = suggestedLink)),
         )
-        val cta = DaxTryASearchBrandDesignUpdateBubbleCta(mockOnboardingStore, mockAppInstallStore, true, mockDeviceInfo)
+        val cta = DaxTryASearchBubbleCta(mockOnboardingStore, mockAppInstallStore, true, mockDeviceInfo)
 
         testee.onContextualSearchSubmitted(cta, suggestedLink)
 
@@ -2249,13 +2419,11 @@ class CtaViewModelTest {
     @Test
     fun whenContextualSearchSubmittedForVisitSiteWithCustomQueryThenSuggestionClickedCustomFired() = runTest {
         whenever(mockOnboardingStore.getSitesOptions()).thenReturn(emptyList())
-        val cta = DaxVisitSiteOptionsBrandDesignUpdateBubbleCta(
+        val cta = DaxVisitSiteOptionsBubbleCta(
             mockOnboardingStore,
             mockAppInstallStore,
             true,
             mockDeviceInfo,
-            onboardingImprovementsEnabled = false,
-            onboardingImprovementsV2Enabled = true,
         )
 
         testee.onContextualSearchSubmitted(cta, "custom")
@@ -2265,7 +2433,7 @@ class CtaViewModelTest {
 
     @Test
     fun whenContextualTryASearchBubbleDismissedNotViaCloseBtnThenNoOnboardingPixelFired() = runTest {
-        val cta = DaxTryASearchBrandDesignUpdateBubbleCta(mockOnboardingStore, mockAppInstallStore, true, mockDeviceInfo)
+        val cta = DaxTryASearchBubbleCta(mockOnboardingStore, mockAppInstallStore, true, mockDeviceInfo)
 
         testee.onUserDismissedCta(cta)
 
@@ -2274,13 +2442,11 @@ class CtaViewModelTest {
 
     @Test
     fun whenContextualVisitSiteOptionsBubbleDismissedNotViaCloseBtnThenNoOnboardingPixelFired() = runTest {
-        val cta = DaxVisitSiteOptionsBrandDesignUpdateBubbleCta(
+        val cta = DaxVisitSiteOptionsBubbleCta(
             mockOnboardingStore,
             mockAppInstallStore,
             true,
             mockDeviceInfo,
-            onboardingImprovementsEnabled = false,
-            onboardingImprovementsV2Enabled = true,
         )
 
         testee.onUserDismissedCta(cta)
@@ -2291,7 +2457,7 @@ class CtaViewModelTest {
     @Test
     fun whenBrandDesignSiteSuggestionsContextualCtaShownThenOnboardingShownPixelFired() = runTest {
         val cta =
-            DaxSiteSuggestionsBrandDesignUpdateContextualCta(
+            DaxSiteSuggestionsContextualCta(
                 mockOnboardingStore,
                 mockAppInstallStore,
                 isLightTheme = true,
@@ -2307,7 +2473,7 @@ class CtaViewModelTest {
     fun whenContextualSearchSubmittedForSiteSuggestionsContextualCtaWithCustomQueryThenSuggestionClickedCustomFired() = runTest {
         whenever(mockOnboardingStore.getSitesOptions()).thenReturn(emptyList())
         val cta =
-            DaxSiteSuggestionsBrandDesignUpdateContextualCta(
+            DaxSiteSuggestionsContextualCta(
                 mockOnboardingStore,
                 mockAppInstallStore,
                 isLightTheme = true,
@@ -2326,7 +2492,7 @@ class CtaViewModelTest {
             listOf(DaxBubbleCta.DaxDialogIntroOption(optionText = "Example", iconRes = 0, link = suggestedLink)),
         )
         val cta =
-            DaxSiteSuggestionsBrandDesignUpdateContextualCta(
+            DaxSiteSuggestionsContextualCta(
                 mockOnboardingStore,
                 mockAppInstallStore,
                 isLightTheme = true,
@@ -2341,7 +2507,7 @@ class CtaViewModelTest {
     @Test
     fun whenBrandDesignSiteSuggestionsContextualCtaDismissedNotViaCloseBtnThenNoOnboardingPixelFired() = runTest {
         val cta =
-            DaxSiteSuggestionsBrandDesignUpdateContextualCta(
+            DaxSiteSuggestionsContextualCta(
                 mockOnboardingStore,
                 mockAppInstallStore,
                 isLightTheme = true,
@@ -2356,7 +2522,7 @@ class CtaViewModelTest {
     @Test
     fun whenContextualFireButtonDismissedNotViaCloseBtnThenNoOnboardingPixelFired() = runTest {
         val cta =
-            DaxFireButtonBrandDesignUpdateContextualCta(mockOnboardingStore, mockAppInstallStore, isLightTheme = true, deviceInfo = mockDeviceInfo)
+            DaxFireButtonContextualCta(mockOnboardingStore, mockAppInstallStore, isLightTheme = true, deviceInfo = mockDeviceInfo)
 
         testee.onUserDismissedCta(cta)
 
@@ -2366,7 +2532,7 @@ class CtaViewModelTest {
     @Test
     fun whenContextualFireButtonOkClickedThenClickedEngageFiredImmediately() = runTest {
         val cta =
-            DaxFireButtonBrandDesignUpdateContextualCta(mockOnboardingStore, mockAppInstallStore, isLightTheme = true, deviceInfo = mockDeviceInfo)
+            DaxFireButtonContextualCta(mockOnboardingStore, mockAppInstallStore, isLightTheme = true, deviceInfo = mockDeviceInfo)
 
         testee.onUserClickCtaOkButton(cta)
 
@@ -2402,7 +2568,7 @@ class CtaViewModelTest {
 
     @Test
     fun whenSegmentedSearchPathEndBubbleShownThenBothEndAndTryDuckAiShownPixelsFired() = runTest {
-        val cta = daxEndBrandDesignUpdateBubbleCta(segmentedPath = DownloadReasonSelection.SEARCH)
+        val cta = daxEndBrandDesignUpdateBubbleCta(segmentedPathWithAiInput = DownloadReasonSelection.SEARCH)
 
         testee.onCtaShown(cta)
 
@@ -2412,7 +2578,7 @@ class CtaViewModelTest {
 
     @Test
     fun whenSegmentedSearchPathEndBubbleOkClickedThenBothEndAndTryDuckAiClickedEngageFired() = runTest {
-        val cta = daxEndBrandDesignUpdateBubbleCta(segmentedPath = DownloadReasonSelection.SEARCH)
+        val cta = daxEndBrandDesignUpdateBubbleCta(segmentedPathWithAiInput = DownloadReasonSelection.SEARCH)
 
         testee.onUserClickCtaOkButton(cta)
 
@@ -2422,7 +2588,7 @@ class CtaViewModelTest {
 
     @Test
     fun whenSegmentedSearchPathEndBubbleSkippedThenBothEndAndTryDuckAiClickedDismissFired() = runTest {
-        val cta = daxEndBrandDesignUpdateBubbleCta(segmentedPath = DownloadReasonSelection.SEARCH)
+        val cta = daxEndBrandDesignUpdateBubbleCta(segmentedPathWithAiInput = DownloadReasonSelection.SEARCH)
 
         testee.onUserDismissedCta(cta, viaSkipBtn = true)
 
@@ -2432,7 +2598,7 @@ class CtaViewModelTest {
 
     @Test
     fun whenSegmentedAiPathEndBubbleShownThenTryDuckAiPixelNotFired() = runTest {
-        val cta = daxEndBrandDesignUpdateBubbleCta(segmentedPath = DownloadReasonSelection.AI_CHAT)
+        val cta = daxEndBrandDesignUpdateBubbleCta(segmentedPathWithAiInput = DownloadReasonSelection.AI_CHAT)
 
         testee.onCtaShown(cta)
 
@@ -2442,7 +2608,7 @@ class CtaViewModelTest {
 
     @Test
     fun whenEndContextualDialogShownThenTryDuckAiPixelNotFired() = runTest {
-        val cta = daxEndBrandDesignUpdateContextualCta()
+        val cta = daxEndContextualCta()
 
         testee.onCtaShown(cta)
 
@@ -2531,7 +2697,7 @@ class CtaViewModelTest {
         verify(mockPixel, never()).fire(eq(ONBOARDING_DAX_CTA_DISMISS_BUTTON), any(), any(), eq(Count))
     }
 
-    private fun subscriptionPromoBubbleCta() = DaxSubscriptionBrandDesignUpdateBubbleCta(
+    private fun subscriptionPromoBubbleCta() = DaxSubscriptionBubbleCta(
         mockOnboardingStore,
         mockAppInstallStore,
         isLightTheme = true,
@@ -2539,36 +2705,31 @@ class CtaViewModelTest {
         isCustomAiOnboardingFlow = false,
         isFreeTrialCopy = false,
         segmentedPath = null,
-        onboardingImprovementsEnabled = false,
-        onboardingImprovementsV2Enabled = true,
     )
 
-    private fun daxEndBrandDesignUpdateBubbleCta(segmentedPath: DownloadReasonSelection? = null) = DaxEndBrandDesignUpdateBubbleCta(
+    private fun daxEndBrandDesignUpdateBubbleCta(segmentedPathWithAiInput: DownloadReasonSelection? = null) = DaxEndBubbleCta(
         mockOnboardingStore,
         mockAppInstallStore,
         isLightTheme = true,
         deviceInfo = mockDeviceInfo,
-        onboardingImprovementsEnabled = false,
-        onboardingImprovementsV2Enabled = true,
         isOmnibarBottom = false,
-        segmentedPathWithAiInput = segmentedPath,
+        segmentedPathWithAiInput = segmentedPathWithAiInput,
     )
 
-    private fun daxEndBrandDesignUpdateContextualCta() = DaxEndBrandDesignUpdateContextualCta(
+    private fun daxEndContextualCta() = DaxEndContextualCta(
         mockOnboardingStore,
         mockAppInstallStore,
         isLightTheme = true,
         deviceInfo = mockDeviceInfo,
     )
 
-    private fun daxDuckAiEndBrandDesignUpdateBubbleCta() = DaxDuckAiEndBrandDesignUpdateBubbleCta(
+    private fun daxDuckAiEndBrandDesignUpdateBubbleCta() = DaxDuckAiEndBubbleCta(
         mockOnboardingStore,
         mockAppInstallStore,
         isLightTheme = true,
         deviceInfo = mockDeviceInfo,
         isCustomAiOnboardingFlow = false,
         segmentedPath = null,
-        onboardingImprovementsV2Enabled = true,
     )
 
     private fun givenDuckAiOnboardingFlowArmed() {

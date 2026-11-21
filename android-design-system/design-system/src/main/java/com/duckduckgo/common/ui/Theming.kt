@@ -23,6 +23,7 @@ import android.content.IntentFilter
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.util.TypedValue
+import androidx.annotation.AttrRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import com.duckduckgo.common.ui.DuckDuckGoTheme.DARK
@@ -61,6 +62,7 @@ fun AppCompatActivity.applyTheme(
     theme: DuckDuckGoTheme,
     isFireMode: Boolean = false,
     applyBrandDesignUpdate: Boolean = false,
+    overlayStyleIds: List<Int> = emptyList(),
 ): BroadcastReceiver? {
     if (!FIXED_THEME_ACTIVITIES.contains(this.localClassName)) {
         setTheme(getThemeId(theme, isFireMode))
@@ -68,11 +70,19 @@ fun AppCompatActivity.applyTheme(
     if (applyBrandDesignUpdate && this.theme.supportsRebrandOverlay()) {
         this.theme.applyStyle(R.style.ThemeOverlay_Rebrand, true)
     }
+    if (this.theme.supportsRebrandOverlay()) {
+        overlayStyleIds.forEach { this.theme.applyStyle(it, true) }
+    }
     return registerForThemeChangeBroadcast()
 }
 
 internal fun Resources.Theme.supportsRebrandOverlay(): Boolean =
     resolveAttribute(R.attr.daxColorRebrandButtonPrimaryContainer, TypedValue(), true)
+
+fun Context.isRebrandAreaEnabled(@AttrRes areaAttr: Int): Boolean {
+    val value = TypedValue()
+    return theme.resolveAttribute(areaAttr, value, true) && value.data != 0
+}
 
 fun AppCompatActivity.getThemeId(
     theme: DuckDuckGoTheme,
