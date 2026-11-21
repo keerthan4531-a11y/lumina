@@ -308,3 +308,42 @@ fun Bitmap.encodeBitmapToBase64(): String {
     val encoded = Base64.encodeToString(outputStream.toByteArray(), Base64.NO_WRAP)
     return "data:image/png;base64,$encoded"
 }
+
+/**
+ * Adds Kyant0-style fluid spring click feedback (micro-interaction)
+ */
+fun View.applyLiquidSpringClick(onClick: (() -> Unit)? = null) {
+    setOnTouchListener { v, event ->
+        when (event.action) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                v.animate()
+                    .scaleX(0.92f)
+                    .scaleY(0.92f)
+                    .setDuration(120)
+                    .setInterpolator(android.view.animation.OvershootInterpolator(1.5f))
+                    .start()
+                false
+            }
+            android.view.MotionEvent.ACTION_UP -> {
+                v.animate()
+                    .scaleX(1.0f)
+                    .scaleY(1.0f)
+                    .setDuration(350)
+                    .setInterpolator(android.view.animation.OvershootInterpolator(2.4f))
+                    .withEndAction { onClick?.invoke() }
+                    .start()
+                false
+            }
+            android.view.MotionEvent.ACTION_CANCEL -> {
+                v.animate()
+                    .scaleX(1.0f)
+                    .scaleY(1.0f)
+                    .setDuration(200)
+                    .start()
+                false
+            }
+            else -> false
+        }
+    }
+}
+

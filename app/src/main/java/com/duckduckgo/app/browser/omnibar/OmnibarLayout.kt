@@ -60,6 +60,7 @@ import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions.withC
 import com.bumptech.glide.request.RequestListener
 import com.bumptech.glide.request.target.Target
 import com.duckduckgo.app.browser.R
+import com.duckduckgo.common.ui.view.applyLiquidSpringClick
 import com.duckduckgo.app.browser.SmoothProgressAnimator
 import com.duckduckgo.app.browser.api.OmnibarRepository
 import com.duckduckgo.app.browser.databinding.IncludeCustomTabToolbarBinding
@@ -501,6 +502,7 @@ class OmnibarLayout @JvmOverloads constructor(
 
     override fun setOmnibarItemPressedListener(itemPressedListener: ItemPressedListener) {
         omnibarItemPressedListener = itemPressedListener
+        tabsMenu.applyLiquidSpringClick()
         tabsMenu.setOnClickListener {
             omnibarItemPressedListener?.onTabsButtonPressed()
         }
@@ -508,22 +510,27 @@ class OmnibarLayout @JvmOverloads constructor(
             val longPressHandled = omnibarItemPressedListener?.onTabsButtonLongPressed() ?: false
             return@setOnLongClickListener longPressHandled
         }
+        fireIconMenu.applyLiquidSpringClick()
         fireIconMenu.setOnClickListener {
             if (isAttachedToWindow) {
                 viewModel.onFireIconPressed(isPulseAnimationPlaying())
             }
             omnibarItemPressedListener?.onFireButtonPressed()
         }
+        plusIconMenu.applyLiquidSpringClick()
         plusIconMenu.setOnClickListener {
             omnibarItemPressedListener?.onPlusButtonPressed(it)
         }
+        browserMenu.applyLiquidSpringClick()
         browserMenu.setOnClickListener {
             omnibarItemPressedListener?.onBrowserMenuPressed()
         }
+        aiChatMenu?.applyLiquidSpringClick()
         aiChatMenu?.setOnClickListener {
             viewModel.onDuckChatButtonPressed()
             omnibarItemPressedListener?.onDuckChatButtonPressed(it)
         }
+        shieldIcon.applyLiquidSpringClick()
         shieldIcon.setOnClickListener {
             if (isAttachedToWindow) {
                 viewModel.onPrivacyShieldButtonPressed()
