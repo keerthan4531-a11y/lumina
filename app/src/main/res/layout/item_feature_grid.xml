@@ -39,7 +39,7 @@
             android:background="@drawable/background_feature_grid_item_icon"
             android:contentDescription="@string/faviconContentDescription"
             android:padding="@dimen/keyline_2"
-            android:src="@drawable/ic_dax_icon" />
+            android:src="@drawable/lumina_emblem" />
 
         <com.duckduckgo.common.ui.view.text.DaxTextView
             android:id="@+id/title"

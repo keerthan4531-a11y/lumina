@@ -16,6 +16,8 @@
 
 package com.duckduckgo.app.about
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.text.Annotation
 import android.text.SpannableString
@@ -27,6 +29,7 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.UnderlineSpan
 import android.view.View
 import androidx.lifecycle.Lifecycle
+import com.bumptech.glide.Glide
 import androidx.lifecycle.flowWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.duckduckgo.anvil.annotations.ContributeToActivityStarter
@@ -192,6 +195,28 @@ class AboutDuckDuckGoActivity : DuckDuckGoActivity() {
         binding.includeContent.aboutVersion.setClickListener {
             viewModel.onVersionClicked()
         }
+
+        val instaUrl = "https://www.instagram.com/dark.shadow_4531?stkn=MTZua29kbXpoOGhnMA=="
+        binding.includeContent.instagramCard.setOnClickListener {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(instaUrl)))
+            } catch (e: Exception) {
+                // Ignore if browser or insta not available
+            }
+        }
+
+        binding.includeContent.creatorCard.setOnClickListener {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(instaUrl)))
+            } catch (e: Exception) {
+                // Ignore
+            }
+        }
+
+        Glide.with(this)
+            .asGif()
+            .load(R.raw.about_footer_anim)
+            .into(binding.includeContent.aboutFooterGif)
     }
 
     private fun observeViewModel() {

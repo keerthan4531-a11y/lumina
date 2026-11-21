@@ -310,6 +310,10 @@ class SettingsActivity : DuckDuckGoActivity() {
                 viewModel.onGetDesktopBrowserClicked()
             }
         }
+
+        binding.includeSettings.settingsProfileCard.setOnClickListener {
+            startActivity(com.duckduckgo.app.profile.ProfileActivity.intent(this))
+        }
     }
 
     private fun configureSettings() {

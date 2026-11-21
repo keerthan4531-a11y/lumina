@@ -37,15 +37,8 @@ class BrowserAppTheme @Inject constructor(
 ) : AppTheme {
 
     override fun isLightModeEnabled(): Boolean {
-        val lightModeEnabled = when (themeDataStore.theme) {
-            DuckDuckGoTheme.LIGHT -> true
-            DuckDuckGoTheme.DARK -> false
-            DuckDuckGoTheme.SYSTEM_DEFAULT -> {
-                !isNightMode(context)
-            }
-        }
-        Log.d("Trackers", "isLightModeEnabled for ${themeDataStore.theme} $lightModeEnabled")
-        return lightModeEnabled
+        // Lumina is built with a deep space cosmic aesthetic, always dark mode
+        return false
     }
 
     private fun isNightMode(context: Context): Boolean {

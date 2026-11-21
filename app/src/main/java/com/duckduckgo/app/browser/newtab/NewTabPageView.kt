@@ -26,6 +26,7 @@ import android.provider.Settings
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
+import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
@@ -34,6 +35,7 @@ import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.lifecycle.findViewTreeViewModelStoreOwner
 import androidx.lifecycle.lifecycleScope
 import com.duckduckgo.anvil.annotations.InjectWith
+import com.duckduckgo.app.browser.R
 import com.duckduckgo.app.browser.HomeBackgroundLogo
 import com.duckduckgo.app.browser.databinding.ViewNewTabBinding
 import com.duckduckgo.app.browser.favicon.FaviconManager
@@ -167,6 +169,7 @@ class NewTabPageView @JvmOverloads constructor(
         findViewTreeLifecycleOwner()?.lifecycle?.addObserver(viewModel)
 
         configureLogoAnimation()
+        setupLuminaSpaceTheme()
 
         conflatedStateJob += viewModel.viewState
             .onEach { render(it) }
@@ -209,14 +212,142 @@ class NewTabPageView @JvmOverloads constructor(
 
     private fun configureLogoAnimation() {
         with(binding.ddgLogo) {
-            setMinAndMaxFrame(0, LOGO_MAX_FRAME)
-            setAnimation(
-                if (appTheme.isLightModeEnabled()) {
-                    com.duckduckgo.duckchat.impl.R.raw.duckduckgo_ai_transition_light
-                } else {
-                    com.duckduckgo.duckchat.impl.R.raw.duckduckgo_ai_transition_dark
-                },
-            )
+            repeatCount = com.airbnb.lottie.LottieDrawable.INFINITE
+            setAnimation(R.raw.card_animation)
+            playAnimation()
+        }
+    }
+
+    private fun triggerSearch() {
+        try {
+            val act = context as? android.app.Activity ?: return
+            val clickCatcher = act.findViewById<View>(R.id.omnibarTextInputClickCatcher)
+            if (clickCatcher != null) {
+                clickCatcher.performClick()
+            } else {
+                val input = act.findViewById<View>(R.id.omnibarTextInput)
+                input?.requestFocus()
+                input?.performClick()
+                val imm = act.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                input?.let { imm?.showSoftInput(it, InputMethodManager.SHOW_IMPLICIT) }
+            }
+        } catch (e: Exception) {
+            logcat(WARN) { "Failed to trigger search: ${e.asLog()}" }
+        }
+    }
+
+    private fun triggerVoiceSearch() {
+        try {
+            val act = context as? android.app.Activity ?: return
+            val voiceBtn = act.findViewById<View>(R.id.voiceSearchButton)
+            if (voiceBtn != null && voiceBtn.visibility == View.VISIBLE) {
+                voiceBtn.performClick()
+            } else {
+                triggerSearch()
+            }
+        } catch (e: Exception) {
+            triggerSearch()
+        }
+    }
+
+    private fun setupLuminaSpaceTheme() {
+        // Search bar & placeholder click triggers search immediately
+        binding.luminaSearchBar.setOnClickListener { triggerSearch() }
+        binding.tvSearchPlaceholder.setOnClickListener { triggerSearch() }
+
+        // Google 4-Color Voice Mic Action
+        binding.btnVoiceSearch.setOnClickListener { triggerVoiceSearch() }
+
+        // Google 4-Color Lens Action (Opens DuckChat AI)
+        binding.btnAiLens.setOnClickListener {
+            try {
+                context.startActivity(browserNav.openDuckChat(context, duckChatUrl = "https://duck.ai"))
+            } catch (e: Exception) {
+                triggerSearch()
+            }
+        }
+
+        // Chip: AI Mode -> opens Duck AI
+        binding.cardCatMode.setOnClickListener {
+            try {
+                context.startActivity(browserNav.openDuckChat(context, duckChatUrl = "https://duck.ai"))
+            } catch (e: Exception) {}
+        }
+
+        // Chip: Explore/Trending -> opens trending search
+        binding.cardExplore.setOnClickListener {
+            try {
+                submitUrl("https://duckduckgo.com/?q=trending+today")
+            } catch (e: Exception) {}
+        }
+
+        // Chip: News -> opens top news
+        binding.cardNews.setOnClickListener {
+            try {
+                submitUrl("https://duckduckgo.com/?q=top+news+today")
+            } catch (e: Exception) {}
+        }
+
+        // Quick Card 1: Sports -> Live cricket score
+        binding.cardQuickSports.setOnClickListener {
+            try {
+                submitUrl("https://duckduckgo.com/?q=T20+IND+vs+WI+live+score")
+            } catch (e: Exception) {}
+        }
+
+        // Quick Card 2: Weather -> Live weather
+        binding.glanceBar.setOnClickListener {
+            try {
+                submitUrl("https://duckduckgo.com/?q=weather+Chinnamanur")
+            } catch (e: Exception) {}
+        }
+
+        // Quick Card 3: Sunrise -> Sunrise info
+        binding.cardQuickSunrise.setOnClickListener {
+            try {
+                submitUrl("https://duckduckgo.com/?q=sunrise+sunset+today")
+            } catch (e: Exception) {}
+        }
+
+        // Filter menu button (top-left settings icon)
+        binding.btnFilterMenu.setOnClickListener {
+            try {
+                launchAppTPOnboardingScreen()
+            } catch (e: Exception) {}
+        }
+
+        // Profile avatar (top-right cat avatar)
+        binding.btnProfileAvatar.setOnClickListener {
+            try {
+                val intent = Intent(context, com.duckduckgo.app.profile.ProfileActivity::class.java)
+                context.startActivity(intent)
+            } catch (e: Exception) {}
+        }
+
+        // Feed card 1: James Webb article
+        binding.cardDiscover1.setOnClickListener {
+            try {
+                submitUrl("https://duckduckgo.com/?q=James+Webb+Telescope+K2-18b")
+            } catch (e: Exception) {}
+        }
+
+        // Feed card 2: Encryption/Shield article
+        binding.cardDiscover2.setOnClickListener {
+            launchAppTPOnboardingScreen()
+        }
+
+        // Feed card 3: SpaceX article
+        binding.cardDiscover3.setOnClickListener {
+            try {
+                submitUrl("https://duckduckgo.com/?q=SpaceX+Starship+orbital+refueling")
+            } catch (e: Exception) {}
+        }
+
+        // Feed card 4: AI Privacy report article
+        binding.cardDiscover4.setOnClickListener {
+            try {
+                submitUrl("https://duckduckgo.com/?q=AI+privacy+and+tracking+protection")
+            } catch (e: Exception) {}
         }
     }
 
@@ -224,18 +355,7 @@ class NewTabPageView @JvmOverloads constructor(
         val previous = lastSelectedMode
         if (previous == mode) return
 
-        val targetProgress = if (mode == InputMode.DUCK_AI) 1f else 0f
-
-        if (previous == null) {
-            binding.ddgLogo.progress = targetProgress
-        } else {
-            logoAnimator?.cancel()
-            logoAnimator = ValueAnimator.ofFloat(binding.ddgLogo.progress, targetProgress).apply {
-                duration = LOGO_ANIMATION_DURATION_MS
-                addUpdateListener { binding.ddgLogo.progress = it.animatedValue as Float }
-                start()
-            }
-        }
+        binding.ddgLogo.playAnimation()
         lastSelectedMode = mode
     }
 
@@ -256,12 +376,7 @@ class NewTabPageView @JvmOverloads constructor(
     }
 
     private fun updateLogoMargin(nativeInputEnabled: Boolean) {
-        val baseMargin = resources.getDimensionPixelSize(com.duckduckgo.mobile.android.R.dimen.homeTabDdgLogoTopMargin)
-        val extraMargin = if (nativeInputEnabled) 48.toPx() else 0
-        (binding.ddgLogo.layoutParams as? MarginLayoutParams)?.let {
-            it.topMargin = baseMargin + extraMargin
-            binding.ddgLogo.requestLayout()
-        }
+        // Space Cat mascot is centered in hero container with optimal layout spacing
     }
 
     private fun render(viewState: ViewState) {

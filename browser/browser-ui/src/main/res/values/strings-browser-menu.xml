@@ -39,9 +39,9 @@
     <string name="browserMenuReportBrokenSite">Report Broken Site</string>
     <string name="browserMenuAutofill">Passwords</string>
     <string name="browserMenuDownloads">Downloads</string>
-    <string name="browserMenuSettings">Settings</string>
-    <string name="browserMenuOpenInDDG">Open in DuckDuckGo</string>
-    <string name="browserMenuRunningInDDG">Running in DuckDuckGo</string>
+    <string name="browserMenuSettings">Profile &amp; Settings</string>
+    <string name="browserMenuOpenInDDG">Open in Lumina</string>
+    <string name="browserMenuRunningInDDG">Running in Lumina</string>
     <string name="browserMenuSetAsDefaultBrowser">Set As Default Browser</string>
     <string name="browserMenuNewChat">New Chat</string>
     <string name="browserMenuNewAIChat">New AI Chat</string>

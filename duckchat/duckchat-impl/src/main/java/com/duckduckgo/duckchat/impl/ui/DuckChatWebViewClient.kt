@@ -47,6 +47,9 @@ class DuckChatWebViewClient @Inject constructor(
         url: String?,
     ) {
         super.onPageFinished(view, url)
+        jsPlugins.getPlugins().forEach {
+            it.onPageFinished(view, url, null)
+        }
         onPageFinishedListener?.invoke(url)
     }
 }

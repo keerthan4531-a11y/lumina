@@ -1,26 +1,11 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-  ~ Copyright (c) 2017 DuckDuckGo
-  ~
-  ~ Licensed under the Apache License, Version 2.0 (the "License");
-  ~ you may not use this file except in compliance with the License.
-  ~ You may obtain a copy of the License at
-  ~
-  ~     http://www.apache.org/licenses/LICENSE-2.0
-  ~
-  ~ Unless required by applicable law or agreed to in writing, software
-  ~ distributed under the License is distributed on an "AS IS" BASIS,
-  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-  ~ See the License for the specific language governing permissions and
-  ~ limitations under the License.
-  -->
-
-
+<?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/longDescriptionContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="@color/cyber_dark_bg"
     android:fadeScrollbars="false"
     android:fillViewport="true"
     app:layout_behavior="@string/appbar_scrolling_view_behavior"
@@ -31,56 +16,379 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingTop="@dimen/keyline_7"
-        android:paddingBottom="@dimen/keyline_5"
-        tools:ignore="UseCompoundDrawables">
+        android:paddingHorizontal="16dp"
+        android:paddingTop="24dp"
+        android:paddingBottom="40dp">
 
+        <!-- Lumina Header Logo -->
         <ImageView
             android:id="@+id/ddgLogo"
-            android:layout_width="150dp"
-            android:layout_height="150dp"
+            android:layout_width="160dp"
+            android:layout_height="160dp"
             android:layout_gravity="center"
             android:contentDescription="@string/duckDuckGoLogoDescription"
-            app:srcCompat="@drawable/logo_full" />
+            app:srcCompat="@drawable/lumina_logo" />
 
-        <com.duckduckgo.common.ui.view.text.DaxTextView
-            android:layout_width="match_parent"
+        <TextView
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="@dimen/keyline_4"
-            android:layout_marginEnd="@dimen/keyline_4"
-            android:gravity="center"
+            android:layout_gravity="center"
+            android:layout_marginTop="8dp"
+            android:fontFamily="sans-serif-black"
+            android:text="LUMINA BROWSER"
+            android:textColor="@color/cyber_text_primary"
+            android:textSize="24sp"
+            android:letterSpacing="0.08" />
+
+        <!-- Cyber Badge -->
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/cyber_badge_background"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="5dp"
+            android:orientation="horizontal"
+            android:gravity="center">
+
+            <View
+                android:layout_width="8dp"
+                android:layout_height="8dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/cyber_badge_background"
+                android:backgroundTint="@color/cyber_green_online" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:text="NEURAL CORE ACTIVE • v5.295.3"
+                android:textColor="@color/cyber_cyan"
+                android:textSize="11sp"
+                android:letterSpacing="0.05" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:layout_marginTop="10dp"
+            android:fontFamily="sans-serif"
             android:text="@string/aboutHeaderNewTagLine"
-            app:typography="h3" />
+            android:textColor="@color/cyber_text_secondary"
+            android:textSize="13sp" />
 
-        <com.duckduckgo.common.ui.view.text.DaxTextView
-            android:id="@+id/aboutSeparator"
+        <!-- Cyber Features Section -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:layout_marginBottom="12dp"
+            android:fontFamily="sans-serif-black"
+            android:text="CYBERNETIC CAPABILITIES"
+            android:textColor="@color/cyber_text_accent"
+            android:textSize="12sp"
+            android:letterSpacing="0.1" />
+
+        <!-- Feature 1 -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/keyline_3"
-            android:layout_marginBottom="@dimen/keyline_6"
-            android:gravity="center"
-            android:text="..."
-            app:textType="secondary"
-            app:typography="title"
-            tools:ignore="HardcodedText"
-            tools:text="..." />
+            android:background="@drawable/cyber_card_background"
+            android:padding="16dp"
+            android:layout_marginBottom="10dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
 
-        <com.duckduckgo.common.ui.view.text.DaxTextView
-            android:id="@+id/aboutText"
+            <ImageView
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:padding="6dp"
+                android:background="@drawable/cyber_badge_background"
+                app:srcCompat="@drawable/ic_cyber_shield" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="14dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-bold"
+                    android:text="Quantum Shielding"
+                    android:textColor="@color/cyber_text_primary"
+                    android:textSize="15sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="Real-time neutralizer for third-party trackers, invasive telemetry and ads."
+                    android:textColor="@color/cyber_text_secondary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Feature 2 -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="start"
-            android:paddingHorizontal="@dimen/keyline_4"
-            android:paddingBottom="@dimen/keyline_4"
-            android:text="@string/aboutHeaderNewTagLine"
-            app:textType="secondary"
-            app:typography="body1"
-            tools:text="Long description would go here\n\nLots and lots of words" />
+            android:background="@drawable/cyber_card_background"
+            android:padding="16dp"
+            android:layout_marginBottom="10dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
 
+            <ImageView
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:padding="6dp"
+                android:background="@drawable/cyber_badge_background"
+                app:srcCompat="@drawable/ic_cyber_cpu" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="14dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-bold"
+                    android:text="Neural Stealth Engine"
+                    android:textColor="@color/cyber_text_primary"
+                    android:textSize="15sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="Hardware-accelerated web engine with zero-trace sandbox and instant memory purge."
+                    android:textColor="@color/cyber_text_secondary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Feature 3 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/cyber_card_background"
+            android:padding="16dp"
+            android:layout_marginBottom="24dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <ImageView
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:padding="6dp"
+                android:background="@drawable/cyber_badge_background"
+                app:srcCompat="@drawable/ic_cyber_lock" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="14dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-bold"
+                    android:text="Encrypted Device Vault"
+                    android:textColor="@color/cyber_text_primary"
+                    android:textSize="15sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="Device-encrypted local vault for bookmarks, cookies, and identity data."
+                    android:textColor="@color/cyber_text_secondary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Creator Section -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:fontFamily="sans-serif-black"
+            android:text="LEAD ARCHITECT &amp; CREATOR"
+            android:textColor="@color/cyber_cyan"
+            android:textSize="12sp"
+            android:letterSpacing="0.1" />
+
+        <!-- Creator Card -->
+        <LinearLayout
+            android:id="@+id/creatorCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/cyber_card_cyan_glow"
+            android:padding="18dp"
+            android:layout_marginBottom="16dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <ImageView
+                android:id="@+id/creatorDpImage"
+                android:layout_width="84dp"
+                android:layout_height="84dp"
+                android:contentDescription="Creator mokka coding"
+                android:scaleType="fitCenter"
+                app:srcCompat="@drawable/creator_mokka_coding" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="16dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="CREATOR"
+                    android:textColor="@color/cyber_cyan"
+                    android:textSize="11sp"
+                    android:letterSpacing="0.1" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:fontFamily="sans-serif-black"
+                    android:text="mokka coding"
+                    android:textColor="@color/cyber_text_primary"
+                    android:textSize="22sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:fontFamily="sans-serif"
+                    android:text="Visionary Creator of Lumina"
+                    android:textColor="@color/cyber_text_secondary"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Instagram Section -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:fontFamily="sans-serif-black"
+            android:text="OFFICIAL CHANNELS"
+            android:textColor="@color/cyber_insta_primary"
+            android:textSize="12sp"
+            android:letterSpacing="0.1" />
+
+        <!-- Instagram Connect Card -->
+        <LinearLayout
+            android:id="@+id/instagramCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/cyber_card_insta_glow"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?android:attr/selectableItemBackground"
+            android:padding="16dp"
+            android:layout_marginBottom="24dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <ImageView
+                android:id="@+id/instaDpImage"
+                android:layout_width="64dp"
+                android:layout_height="64dp"
+                android:contentDescription="Instagram DP"
+                android:scaleType="fitCenter"
+                app:srcCompat="@drawable/creator_insta_dp" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="14dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="INSTAGRAM"
+                    android:textColor="@color/cyber_insta_primary"
+                    android:textSize="11sp"
+                    android:letterSpacing="0.1" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:fontFamily="sans-serif-bold"
+                    android:text="@dark.shadow_4531"
+                    android:textColor="@color/cyber_text_primary"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="Tap to follow &amp; direct message"
+                    android:textColor="@color/cyber_text_secondary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <ImageView
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:contentDescription="Instagram logo"
+                app:srcCompat="@drawable/ic_instagram_logo" />
+        </LinearLayout>
+
+        <!-- Animated GIF Footer Section -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:fontFamily="sans-serif-black"
+            android:text="LUMINA ANIMATION"
+            android:textColor="@color/cyber_text_accent"
+            android:textSize="12sp"
+            android:letterSpacing="0.1" />
+
+        <androidx.cardview.widget.CardView
+            android:layout_width="match_parent"
+            android:layout_height="220dp"
+            android:layout_marginBottom="24dp"
+            app:cardCornerRadius="16dp"
+            app:cardBackgroundColor="@color/cyber_card_bg"
+            app:cardElevation="0dp">
+
+            <ImageView
+                android:id="@+id/aboutFooterGif"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="Lumina Animation"
+                android:scaleType="fitCenter" />
+        </androidx.cardview.widget.CardView>
+
+        <!-- Standard Items Preserved For ViewBinding Compatibility -->
         <com.duckduckgo.common.ui.view.divider.HorizontalDivider
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginVertical="@dimen/keyline_2" />
+            android:layout_marginVertical="8dp" />
 
         <com.duckduckgo.common.ui.view.listitem.OneLineListItem
             android:id="@+id/aboutPrivacyPolicy"
@@ -93,7 +401,20 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             app:primaryText="@string/settingsVersion"
-            tools:secondaryText="123.43.5456" />
+            tools:secondaryText="5.295.3" />
+
+        <!-- Hidden elements to preserve existing view binding references -->
+        <TextView
+            android:id="@+id/aboutSeparator"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/aboutText"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone" />
 
     </LinearLayout>
 

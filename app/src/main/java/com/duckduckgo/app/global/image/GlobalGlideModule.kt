@@ -56,7 +56,7 @@ class GlobalGlideModule : AppGlideModule() {
     }
 
     private fun getGlideUserAgent(context: Context): String {
-        return "DuckDuckGo/${BuildConfig.VERSION_NAME.split(".").first()} " +
+        return "Lumina/${BuildConfig.VERSION_NAME.split(".").first()} " +
             "(${context.applicationInfo.packageName}; Android API ${Build.VERSION.SDK_INT})"
     }
 }

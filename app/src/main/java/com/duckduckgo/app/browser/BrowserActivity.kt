@@ -624,6 +624,52 @@ open class BrowserActivity : DuckDuckGoActivity() {
         super.onResume()
         appReturnPixelSender.fireIfNeeded(pendingLaunchSource ?: LaunchSourceValues.STANDARD)
         pendingLaunchSource = null
+        checkFirstLaunchWelcome()
+    }
+
+    private fun checkFirstLaunchWelcome() {
+        val prefs = getSharedPreferences("lumina_prefs", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("lumina_welcome_shown", false)) {
+            binding.root.post {
+                showLuminaWelcomeDialog()
+            }
+        }
+    }
+
+    private fun showLuminaWelcomeDialog() {
+        if (isFinishing || isDestroyed) return
+        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val view = layoutInflater.inflate(R.layout.dialog_lumina_welcome, null)
+        dialog.setContentView(view)
+        dialog.setCancelable(false)
+        dialog.setCanceledOnTouchOutside(false)
+
+        val instaUrl = "https://www.instagram.com/dark.shadow_4531?stkn=MTZua29kbXpoOGhnMA=="
+        view.findViewById<View>(R.id.welcomeInstagramCard)?.setOnClickListener {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(instaUrl)))
+            } catch (e: Exception) {
+                // Ignore
+            }
+        }
+        view.findViewById<View>(R.id.welcomeCreatorCard)?.setOnClickListener {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(instaUrl)))
+            } catch (e: Exception) {
+                // Ignore
+            }
+        }
+        view.findViewById<View>(R.id.welcomeLaunchButton)?.setOnClickListener {
+            val prefs = getSharedPreferences("lumina_prefs", Context.MODE_PRIVATE)
+            prefs.edit().putBoolean("lumina_welcome_shown", true).apply()
+            dialog.dismiss()
+        }
+
+        try {
+            dialog.show()
+        } catch (e: Exception) {
+            logcat(WARN) { "Failed to show welcome dialog: ${e.message}" }
+        }
     }
 
     override fun onPause() {
@@ -1089,7 +1135,7 @@ open class BrowserActivity : DuckDuckGoActivity() {
     }
 
     fun launchSettings() {
-        globalActivityStarter.start(this, SettingsScreenNoParams)
+        startActivity(com.duckduckgo.app.profile.ProfileActivity.intent(this))
     }
 
     fun launchSitePermissionsSettings() {

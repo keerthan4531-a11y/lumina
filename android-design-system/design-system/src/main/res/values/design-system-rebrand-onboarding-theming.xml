@@ -55,38 +55,38 @@
     <style name="Theme.DuckDuckGo.Light.Onboarding" parent="Theme.DuckDuckGo.Light">
 
         <!--Onboarding Colors-->
-        <item name="onboardingTextPrimary">#F5242323</item> <!--96%-->
-        <item name="onboardingTextSecondary">#99000000</item> <!--60%-->
-        <item name="onboardingTextSecondarySmall">@color/onboardingTextSecondarySmallLight</item>
-        <item name="onboardingSurfaceBackdrop">@color/white</item>
-        <item name="onboardingSurfaceTertiary">@color/white</item>
-        <item name="onboardingSurfaceDecorationPrimary">#17242323</item> <!--9% Alpha-->
-        <item name="onboardingSurfaceDecorationTertiary">#3D242323</item> <!--24% Alpha-->
-        <item name="onboardingAccentAltPrimary">@color/pondwater20</item>
-        <item name="onboardingAccentAltGlowPrimary">#29A1CFF7</item> <!--16% Alpha-->
-        <item name="onboardingAccentAltGlowSecondary">#14A1CFF7</item> <!--8% Alpha-->
-        <item name="onboardingAccentBrand">@color/mandarin50</item>
-        <item name="onboardingAccentContentPrimary">@color/white</item>
-        <item name="onboardingAccentPrimary">@color/pondwater50</item>
-        <item name="onboardingAccentSecondary">@color/mandarin60</item>
-        <item name="onboardingAccentGlowPrimary">#29A1CFF7</item> <!--16% Alpha-->
-        <item name="onboardingAccentTextPrimary">@color/pondwater60</item>
-        <item name="onboardingAccentTextAlt">@color/pondwater60</item>
-        <item name="onboardingControlFillTertiary">@color/black12</item>
-        <item name="onboardingShadowPurple">#0F3E228C</item> <!--6% Alpha-->
-        <item name="onboardingShadowBlue">#171E42A4</item> <!--9% Alpha-->
-        <item name="onboardingBorderPrimary">@color/black20</item>
-        <item name="onboardingTileStroke">@color/black16</item>
-        <item name="onboardingBorderTertiary">#1F242323</item>
+        <item name="onboardingTextPrimary">@color/white</item>
+        <item name="onboardingTextSecondary">#99FFFFFF</item>
+        <item name="onboardingTextSecondarySmall">@color/onboardingTextSecondarySmallDark</item>
+        <item name="onboardingSurfaceBackdrop">#070B1A</item>
+        <item name="onboardingSurfaceTertiary">#0A0F24</item>
+        <item name="onboardingSurfaceDecorationPrimary">#0FFFFFFF</item>
+        <item name="onboardingSurfaceDecorationTertiary">@color/white20</item>
+        <item name="onboardingAccentAltPrimary">#3300F0FF</item>
+        <item name="onboardingAccentAltGlowPrimary">#2900F0FF</item>
+        <item name="onboardingAccentAltGlowSecondary">#1400F0FF</item>
+        <item name="onboardingAccentBrand">#00F0FF</item>
+        <item name="onboardingAccentContentPrimary">#070B1A</item>
+        <item name="onboardingAccentPrimary">#00F0FF</item>
+        <item name="onboardingAccentSecondary">#A855F7</item>
+        <item name="onboardingAccentGlowPrimary">#2900F0FF</item>
+        <item name="onboardingAccentTextPrimary">#00F0FF</item>
+        <item name="onboardingAccentTextAlt">#00F0FF</item>
+        <item name="onboardingControlFillTertiary">@color/white24</item>
+        <item name="onboardingShadowPurple">#0F070019</item>
+        <item name="onboardingShadowBlue">#17051133</item>
+        <item name="onboardingBorderPrimary">@color/white36</item>
+        <item name="onboardingTileStroke">@color/white24</item>
+        <item name="onboardingBorderTertiary">#1FFFFFFF</item>
 
         <!--Quick setup-->
-        <item name="quickSetupStepNumberText">@color/pondwater70</item>
+        <item name="quickSetupStepNumberText">#00F0FF</item>
 
         <!--Icons-->
-        <item name="onboardingIconsPrimary">#D6242323</item> <!--84% Alpha-->
-        <item name="onboardingIconsSecondary">#99383838</item> <!--60% Alpha-->
-        <item name="onboardingIconsTertiary">#66242323</item> <!--40% Alpha-->
-        <item name="onboardingIconsSuccess">@color/lilypad60</item>
+        <item name="onboardingIconsPrimary">@color/white</item>
+        <item name="onboardingIconsSecondary">#99FFFFFF</item>
+        <item name="onboardingIconsTertiary">#66FFFFFF</item>
+        <item name="onboardingIconsSuccess">#00F0FF</item>
 
         <!--Surface-->
         <item name="daxColorBackground">?attr/onboardingSurfaceBackdrop</item>
@@ -107,8 +107,8 @@
         <item name="daxColorButtonPrimaryContainer">?attr/onboardingAccentBrand</item>
         <item name="daxColorButtonPrimaryContainerPressed">?attr/onboardingAccentSecondary</item>
 
-        <item name="daxColorButtonSecondaryContainer">@color/black6</item>
-        <item name="daxColorButtonSecondaryContainerPressed">@color/black12</item>
+        <item name="daxColorButtonSecondaryContainer">#1FFFFFFF</item>
+        <item name="daxColorButtonSecondaryContainerPressed">#33FFFFFF</item>
 
         <item name="daxColorButtonPrimaryText">?attr/onboardingAccentContentPrimary</item>
         <item name="daxColorButtonPrimaryTextPressed">?attr/onboardingAccentContentPrimary</item>
@@ -125,19 +125,19 @@
         <item name="onboardingTextPrimary">@color/white</item>
         <item name="onboardingTextSecondary">#99FFFFFF</item> <!--60%-->
         <item name="onboardingTextSecondarySmall">@color/onboardingTextSecondarySmallDark</item>
-        <item name="onboardingSurfaceBackdrop">#133E7C</item>
-        <item name="onboardingSurfaceTertiary">#011D34</item>
+        <item name="onboardingSurfaceBackdrop">#070B1A</item>
+        <item name="onboardingSurfaceTertiary">#0A0F24</item>
         <item name="onboardingSurfaceDecorationPrimary">#0FFFFFFF</item> <!--6% Alpha-->
         <item name="onboardingSurfaceDecorationTertiary">@color/white20</item>
-        <item name="onboardingAccentAltPrimary">#133E7C</item>
-        <item name="onboardingAccentAltGlowPrimary">#1FA1CFF7</item> <!--12% Alpha-->
-        <item name="onboardingAccentAltGlowSecondary">#14A1CFF7</item> <!--8% Alpha-->
-        <item name="onboardingAccentBrand">@color/pollen30</item>
-        <item name="onboardingAccentContentPrimary">@color/pollen100</item>
-        <item name="onboardingAccentPrimary">@color/pondwater40</item>
-        <item name="onboardingAccentSecondary">@color/pollen40</item>
-        <item name="onboardingAccentGlowPrimary">#1FA1CFF7</item> <!--12% Alpha-->
-        <item name="onboardingAccentTextPrimary">@color/pondwater40</item>
+        <item name="onboardingAccentAltPrimary">#3300F0FF</item>
+        <item name="onboardingAccentAltGlowPrimary">#1F00F0FF</item> <!--12% Alpha-->
+        <item name="onboardingAccentAltGlowSecondary">#1400F0FF</item> <!--8% Alpha-->
+        <item name="onboardingAccentBrand">#00F0FF</item>
+        <item name="onboardingAccentContentPrimary">#070B1A</item>
+        <item name="onboardingAccentPrimary">#00F0FF</item>
+        <item name="onboardingAccentSecondary">#A855F7</item>
+        <item name="onboardingAccentGlowPrimary">#1F00F0FF</item> <!--12% Alpha-->
+        <item name="onboardingAccentTextPrimary">#00F0FF</item>
         <item name="onboardingAccentTextAlt">@color/mandarin30</item>
         <item name="onboardingControlFillTertiary">@color/white24</item>
         <item name="onboardingShadowPurple">#0F070019</item> <!--6% Alpha-->

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?><!--
-  ~ Copyright (c) 2022 DuckDuckGo
+  ~ Copyright (c) 2022 Lumina
   ~
   ~ Licensed under the Apache License, Version 2.0 (the "License");
   ~ you may not use this file except in compliance with the License.
@@ -25,14 +25,14 @@
 
     <!-- Content capture for upload -->
     <string name="audioCaptureSoundRecorderUnavailable">Could not access sound recorder</string>
-    <string name="audioCaptureSoundRecorderPermissionDeniedTitle">Allow DuckDuckGo to ask for sound recorder access on this device</string>
-    <string name="audioCaptureSoundRecorderPermissionDeniedMessage">Sites can only use the sound recorder if you allow DuckDuckGo to ask for access.</string>
+    <string name="audioCaptureSoundRecorderPermissionDeniedTitle">Allow Lumina to ask for sound recorder access on this device</string>
+    <string name="audioCaptureSoundRecorderPermissionDeniedMessage">Sites can only use the sound recorder if you allow Lumina to ask for access.</string>
 
     <!-- Force Dark Mode -->
     <string name="appearanceNightModeTitle">Force Websites To Use Dark Theme</string>
     <string name="appearanceNightModeSecondary">Supported sites will use a darker theme when the app is in dark mode</string>
     <string name="appearanceNightModeDialogTitle">Relaunch app?</string>
-    <string name="appearanceNightModeDialogMessage">This will take effect for new tabs or after relaunching DuckDuckGo.</string>
+    <string name="appearanceNightModeDialogMessage">This will take effect for new tabs or after relaunching Lumina.</string>
     <string name="appearanceNightModeDialogPrimaryCTA">Relaunch Now</string>
     <string name="appearanceNightModeDialogSecondaryCTA">Dismiss</string>
 
@@ -40,8 +40,8 @@
     <string name="newTabPageShortcutSettings">Settings</string>
 
     <!-- Indonesia message -->
-    <string name="newTabPageIndonesiaMessageHeading">DuckDuckGo Blocked in Indonesia</string>
-    <string name="newTabPageIndonesiaMessageBody">The government may be blocking access to duckduckgo.com on this network provider, which could affect this app\'s functionality. Other providers may not be affected.</string>
+    <string name="newTabPageIndonesiaMessageHeading">Lumina Blocked in Indonesia</string>
+    <string name="newTabPageIndonesiaMessageBody">The government may be blocking access to Lumina.com on this network provider, which could affect this app\'s functionality. Other providers may not be affected.</string>
     <string name="newTabPageIndonesiaMessageCta">Okay</string>
 
     <!-- Skip Onboarding (not user-facing) -->
@@ -105,7 +105,7 @@
     <!-- Duck.ai header tier -->
     <string name="duckAiHeaderFreePlan">Free Plan</string>
     <string name="duckAiHeaderUpgrade">Upgrade</string>
-    <string name="duckAiHeaderPaidTitle">Duck.ai</string>
+    <string name="duckAiHeaderPaidTitle">Lumina AI</string>
 
     <!-- ADS -->
     <string name="ads_demo_activity_title" translatable="false">Android Design System Demo</string>
@@ -116,7 +116,7 @@
         \"relation\": [\"delegate_permission/common.handle_all_urls\"],
         \"target\": {
           \"namespace\": \"web\",
-          \"site\": \"https://duckduckgo.com\"
+          \"site\": \"https://Lumina.com\"
         }
       }]
     </string>
@@ -128,7 +128,7 @@
 
     <!-- Default browser changed survey -->
     <string name="defaultBrowserChangedSurveyNotificationTitle">We noticed a change</string>
-    <string name="defaultBrowserChangedSurveyNotificationDescription">DuckDuckGo is no longer your default browser. Mind telling us why?</string>
+    <string name="defaultBrowserChangedSurveyNotificationDescription">Lumina is no longer your default browser. Mind telling us why?</string>
 
     <!-- Fire animation rollout: relabel HeroFire to "Inferno Classic" when fireAnimationUpdate is on — pending translation -->
     <plurals name="fireDialogDeleteCountTitle">

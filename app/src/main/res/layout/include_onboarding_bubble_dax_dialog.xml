@@ -32,7 +32,7 @@
         android:layout_marginStart="@dimen/keyline_5"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent"
-        app:srcCompat="@drawable/ic_dax_icon" />
+        app:srcCompat="@drawable/lumina_emblem" />
 
     <com.google.android.material.floatingactionbutton.FloatingActionButton
         android:id="@+id/daxDialogDismissButton"

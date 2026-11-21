@@ -536,7 +536,7 @@ class BrandDesignUpdateWelcomePage : OnboardingPageFragment(R.layout.content_onb
 
         binding.logoAnimation.apply {
             enableMergePathsForKitKatAndAbove(true)
-            setMaxFrame(60) // If we go past frame 60 the logo disappears
+            setMaxFrame(90) // Full 90 frames for astronaut cat in space animation
             repeatCount = 0
         }
 

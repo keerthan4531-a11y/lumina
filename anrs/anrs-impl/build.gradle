@@ -71,7 +71,7 @@ android {
         generateDaggerFactories = true // default is false
     }
 
-    ndkVersion '28.2.13676358'
+    ndkVersion '27.1.12297006'
     namespace 'com.duckduckgo.app.anr'
     compileOptions {
         coreLibraryDesugaringEnabled = true

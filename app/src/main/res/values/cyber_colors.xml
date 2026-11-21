@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="cyber_cyan">#00F2FE</color>
+    <color name="cyber_cyan_glow">#4FACFE</color>
+    <color name="cyber_purple">#7F00FF</color>
+    <color name="cyber_magenta">#E100FF</color>
+    <color name="cyber_dark_bg">#090D16</color>
+    <color name="cyber_card_bg">#111827</color>
+    <color name="cyber_card_bg_elevated">#1A2234</color>
+    <color name="cyber_card_border">#22D3EE</color>
+    <color name="cyber_border_dim">#1E293B</color>
+    <color name="cyber_text_primary">#F8FAFC</color>
+    <color name="cyber_text_secondary">#94A3B8</color>
+    <color name="cyber_text_accent">#38BDF8</color>
+    <color name="cyber_insta_primary">#E1306C</color>
+    <color name="cyber_insta_border">#F56040</color>
+    <color name="cyber_green_online">#10B981</color>
+</resources>

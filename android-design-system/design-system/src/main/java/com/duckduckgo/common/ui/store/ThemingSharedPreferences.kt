@@ -41,7 +41,7 @@ class ThemingSharedPreferences @Inject constructor(
         val savedValue = preferences.getString(KEY_THEME, null)
         return themePrefMapper.themeFrom(
             savedValue,
-            DuckDuckGoTheme.SYSTEM_DEFAULT,
+            DuckDuckGoTheme.DARK,
             context.isInNightMode(),
         )
     }
@@ -58,7 +58,7 @@ class ThemingSharedPreferences @Inject constructor(
 
         fun prefValue(theme: DuckDuckGoTheme) =
             when (theme) {
-                DuckDuckGoTheme.SYSTEM_DEFAULT -> THEME_SYSTEM_DEFAULT
+                DuckDuckGoTheme.SYSTEM_DEFAULT -> THEME_DARK
                 DuckDuckGoTheme.LIGHT -> THEME_LIGHT
                 else -> THEME_DARK
             }
@@ -69,10 +69,10 @@ class ThemingSharedPreferences @Inject constructor(
             isInNightMode: Boolean,
         ) =
             when (value) {
-                THEME_SYSTEM_DEFAULT -> DuckDuckGoTheme.SYSTEM_DEFAULT
                 THEME_LIGHT -> DuckDuckGoTheme.LIGHT
                 THEME_DARK -> DuckDuckGoTheme.DARK
-                else -> defValue
+                THEME_SYSTEM_DEFAULT -> DuckDuckGoTheme.DARK
+                else -> DuckDuckGoTheme.DARK
             }
     }
 

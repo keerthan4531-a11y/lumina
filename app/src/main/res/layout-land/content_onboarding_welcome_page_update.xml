@@ -52,20 +52,21 @@
 
             <com.airbnb.lottie.LottieAnimationView
                 android:id="@+id/logoAnimation"
-                android:layout_width="80dp"
-                android:layout_height="80dp"
-                android:layout_marginTop="96dp"
-                android:layout_marginBottom="20dp"
+                android:layout_width="160dp"
+                android:layout_height="160dp"
+                android:layout_marginTop="24dp"
+                android:layout_marginBottom="12dp"
                 android:importantForAccessibility="no"
-                android:transformPivotX="40dp"
+                android:transformPivotX="80dp"
                 android:transformPivotY="80dp"
                 app:layout_constraintBottom_toTopOf="@id/welcomeTitle"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toTopOf="parent"
                 app:layout_constraintVertical_bias="1"
-                app:lottie_loop="false"
-                app:lottie_rawRes="@raw/onboarding_launch_screen_logo"
+                app:lottie_loop="true"
+                app:lottie_rawRes="@raw/halloween_cat"
+                app:lottie_autoPlay="true"
                 tools:lottie_progress="0.99"
                 tools:visibility="visible" />
 
@@ -162,7 +163,7 @@
                 android:translationX="-24dp"
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintStart_toStartOf="@id/daxDialogCta"
-                app:lottie_rawRes="@raw/onboarding_welcome_screen_dax_walking"
+                app:lottie_rawRes="@raw/cat_walking"
                 tools:alpha="1"
                 tools:lottie_progress="1" />
 

@@ -37,7 +37,7 @@
         android:id="@+id/aboutSetting"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        app:leadingIcon="@drawable/duckduckgo_color_24"
+        app:leadingIcon="@drawable/lumina_emblem"
         app:primaryText="@string/settingsHeadingAbout" />
 
     <com.duckduckgo.common.ui.view.listitem.OneLineListItem

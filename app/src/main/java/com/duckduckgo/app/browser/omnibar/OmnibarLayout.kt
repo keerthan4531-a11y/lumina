@@ -296,6 +296,9 @@ class OmnibarLayout @JvmOverloads constructor(
     }
 
     private var focusAnimator: ValueAnimator? = null
+    private val defaultToolbarBackground: Drawable? by lazy {
+        toolbarContainer.background?.constantState?.newDrawable() ?: toolbarContainer.background
+    }
 
     init {
         inflate(context, R.layout.view_omnibar, this)
@@ -668,6 +671,10 @@ class OmnibarLayout @JvmOverloads constructor(
                 renderDuckAiMode(viewState)
             }
 
+            is ViewMode.NewTab -> {
+                renderNewTabMode(viewState)
+            }
+
             else -> {
                 renderBrowserMode(viewState)
             }
@@ -976,11 +983,38 @@ class OmnibarLayout @JvmOverloads constructor(
         }
     }
 
+    private fun renderNewTabMode(viewState: ViewState) {
+        if (viewState.hasFocus) {
+            ensureBrowserAddressFieldVisible()
+            renderOutline(viewState.hasFocus)
+            renderOmnibarText(viewState)
+            renderLeadingIconState(viewState)
+            defaultToolbarBackground?.let {
+                if (toolbarContainer.background != it) {
+                    toolbarContainer.background = it.constantState?.newDrawable() ?: it
+                }
+            }
+        } else {
+            // On Google-style New Tab page, the central Google search bar is the main search bar.
+            // Hide the duplicate top search address field to eliminate double search bars and blend seamlessly.
+            omniBarContainer.isInvisible = true
+            omnibarCardShadow.isGone = true
+            toolbarContainer.setBackgroundColor(Color.TRANSPARENT)
+        }
+        renderTabIcon(viewState)
+        renderPulseAnimation(viewState)
+    }
+
     private fun renderBrowserMode(viewState: ViewState) {
         // Custom Tab / find-in-page hide the address field. Browser mode must put it back — otherwise
         // a prior hide leaves an empty toolbar strip with only the trailing icons (especially noticeable
         // with a bottom omnibar after tab swipe).
         ensureBrowserAddressFieldVisible()
+        defaultToolbarBackground?.let {
+            if (toolbarContainer.background != it) {
+                toolbarContainer.background = it.constantState?.newDrawable() ?: it
+            }
+        }
 
         renderOutline(viewState.hasFocus)
         renderOmnibarText(viewState)

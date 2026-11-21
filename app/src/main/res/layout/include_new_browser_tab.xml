@@ -75,7 +75,8 @@
                 <com.duckduckgo.browser.ui.newtab.hatch.NewTabReturnHatchView
                     android:id="@+id/newTabReturnHatchView"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="56dp" />
 
                 <FrameLayout
                     android:id="@+id/newTabContainerLayout"

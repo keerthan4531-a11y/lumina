@@ -404,8 +404,13 @@
             android:label="@string/addWidgetInstructionsActivityTitle"
             android:theme="@style/Theme.DuckDuckGo.Survey" />
         <activity
+            android:name="com.duckduckgo.app.profile.ProfileActivity"
+            android:exported="true"
+            android:label="Profile"
+            android:parentActivityName=".BrowserActivity" />
+        <activity
             android:name="com.duckduckgo.app.about.AboutDuckDuckGoActivity"
-            android:exported="false"
+            android:exported="true"
             android:label="@string/aboutActivityTitle"
             android:parentActivityName="com.duckduckgo.app.settings.SettingsActivity" />
         <activity
