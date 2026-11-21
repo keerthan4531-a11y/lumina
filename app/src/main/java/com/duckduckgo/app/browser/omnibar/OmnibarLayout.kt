@@ -281,7 +281,6 @@ class OmnibarLayout @JvmOverloads constructor(
         resources.getDimension(CommonR.dimen.largeShapeCornerRadius)
     }
 
-    private var focusAnimator: ValueAnimator? = null
     private val defaultToolbarBackground: Drawable? by lazy {
         toolbarContainer.background?.constantState?.newDrawable() ?: toolbarContainer.background
     }
@@ -829,9 +828,8 @@ class OmnibarLayout @JvmOverloads constructor(
     }
 
     private fun renderNewTabMode(viewState: ViewState) {
-        if (viewState.hasFocus) {
+        if (omnibarTextInput.hasFocus()) {
             ensureBrowserAddressFieldVisible()
-            renderOutline(viewState.hasFocus)
             renderOmnibarText(viewState)
             renderLeadingIconState(viewState)
             defaultToolbarBackground?.let {

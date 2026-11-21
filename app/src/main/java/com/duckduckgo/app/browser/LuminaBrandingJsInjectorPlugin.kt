@@ -22,10 +22,12 @@ import com.duckduckgo.app.global.model.Site
 import com.duckduckgo.browser.api.JsInjectorPlugin
 import com.duckduckgo.di.scopes.AppScope
 import com.duckduckgo.feature.toggles.api.Toggle
-import com.squareup.anvil.annotations.ContributesMultibinding
+import dev.zacsweers.metro.ContributesIntoSet
+import dev.zacsweers.metro.SingleIn
 import javax.inject.Inject
 
-@ContributesMultibinding(AppScope::class)
+@SingleIn(AppScope::class)
+@ContributesIntoSet(AppScope::class)
 class LuminaBrandingJsInjectorPlugin @Inject constructor(
     private val context: Context,
 ) : JsInjectorPlugin {
