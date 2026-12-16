@@ -52,7 +52,7 @@ jobs:
       - name: Build Lightweight Signed InternalRelease APK
         run: |
           set -o pipefail
-          ./gradlew :app:assembleInternalRelease -x lintVitalInternalRelease -x lintVitalAnalyzeInternalRelease -PabortOnError=false --no-daemon -Dorg.gradle.java.home="$JAVA_HOME" 2>&1 | tee build.log
+          ./gradlew :app:assembleInternalRelease -PuseProprietaryFont=false -x lintVitalInternalRelease -x lintVitalAnalyzeInternalRelease -PabortOnError=false --no-daemon -Dorg.gradle.java.home="$JAVA_HOME" 2>&1 | tee build.log
 
       - name: Dump Failure Tail to Summary
         if: failure()
