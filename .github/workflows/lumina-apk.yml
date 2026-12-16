@@ -30,16 +30,27 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Setup Android SDK & NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install NDK 27.0.12077973
+        run: sdkmanager "ndk;27.0.12077973"
+
+      - name: Configure gradle.properties for Linux CI
+        run: |
+          sed -i '/^org.gradle.java.home=/d' gradle.properties
+          sed -i '/^gradle.user.home=/d' gradle.properties
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Setup Node.js for content-scope-scripts
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '20'
 
       - name: Build Lightweight Signed InternalRelease APK
-        run: ./gradlew :app:assembleInternalRelease --no-daemon
+        run: ./gradlew :app:assembleInternalRelease --no-daemon -Dorg.gradle.java.home="$JAVA_HOME"
 
       - name: Show APK Size
         run: ls -lh app/build/outputs/apk/internal/release/*.apk
