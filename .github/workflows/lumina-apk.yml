@@ -30,11 +30,11 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Setup Android SDK & NDK
-        uses: android-actions/setup-android@v3
-
       - name: Install NDK 27.0.12077973
-        run: sdkmanager "ndk;27.0.12077973"
+        run: |
+          SDK_MANAGER="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK_MANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDK_MANAGER" "ndk;27.0.12077973"
 
       - name: Configure gradle.properties for Linux CI
         run: |
