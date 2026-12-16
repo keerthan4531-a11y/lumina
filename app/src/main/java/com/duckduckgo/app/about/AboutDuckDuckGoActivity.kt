@@ -203,6 +203,19 @@ class AboutDuckDuckGoActivity : DuckDuckGoActivity() {
             }
         }
 
+        binding.includeContent.inixaEmailRow.setOnClickListener {
+            runCatching { startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:inixa.official@gmail.com"))) }
+        }
+        binding.includeContent.inixaWebsiteRow.setOnClickListener {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://inixalab.vercel.app"))) }
+        }
+        binding.includeContent.inixaGithubRow.setOnClickListener {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/inixa-official"))) }
+        }
+        binding.includeContent.inixaLinkedinRow.setOnClickListener {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.linkedin.com/in/inixa-org-436107456"))) }
+        }
+
         Glide.with(this)
             .asGif()
             .load(R.raw.about_footer_anim)

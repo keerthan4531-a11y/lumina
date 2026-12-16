@@ -62,7 +62,7 @@ android {
         abortOnError = !project.hasProperty("abortOnError") || project.property("abortOnError") != "false"
     }
 
-    ndkVersion '27.1.12297006'
+    ndkVersion '27.0.12077973'
     namespace 'com.duckduckgo.app.anr'
 
     packagingOptions {

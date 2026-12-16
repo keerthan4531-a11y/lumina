@@ -69,4 +69,46 @@
         android:visibility="gone"
         android:layout_alignParentBottom="true"
         layout="@layout/view_browser_navigation_bar_mockup" />
+
+    <!-- First-time Launch INIXA Splash Overlay -->
+    <LinearLayout
+        android:id="@+id/inixaSplashOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#0A0A0F"
+        android:clickable="true"
+        android:elevation="32dp"
+        android:focusable="true"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="32dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/inixaSplashLogo"
+            android:layout_width="176dp"
+            android:layout_height="176dp"
+            android:contentDescription="INIXA Logo"
+            android:scaleType="fitCenter"
+            android:src="@drawable/inixa_logo" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:fontFamily="sans-serif-medium"
+            android:letterSpacing="0.14"
+            android:text="CREATED BY TEAM INIXA"
+            android:textColor="#00E5FF"
+            android:textSize="13sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:fontFamily="sans-serif"
+            android:text="Creative Ideas meets Clean Technology"
+            android:textColor="#9AA0A6"
+            android:textSize="12sp" />
+    </LinearLayout>
 </com.duckduckgo.app.browser.SafeStructureRelativeLayout>

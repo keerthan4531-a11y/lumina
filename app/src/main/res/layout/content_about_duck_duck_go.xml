@@ -358,6 +358,115 @@
         </LinearLayout>
 
         <!-- Animated GIF Footer Section -->
+        <!-- INIXA Startup Profile Section -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:fontFamily="sans-serif-black"
+            android:letterSpacing="0.1"
+            android:text="CREATED BY TEAM INIXA"
+            android:textColor="@color/cyber_text_accent"
+            android:textSize="12sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="20dp"
+            android:background="@drawable/cyber_card_background"
+            android:orientation="vertical"
+            android:padding="18dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="56dp"
+                    android:layout_height="56dp"
+                    android:contentDescription="INIXA Logo"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/inixa_logo" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="14dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif-black"
+                        android:letterSpacing="0.08"
+                        android:text="INIXA"
+                        android:textColor="@color/cyber_text_primary"
+                        android:textSize="20sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Creative Ideas meets Clean Technology"
+                        android:textColor="@color/cyber_cyan"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Core Business: Product/Service based"
+                        android:textColor="@color/cyber_text_secondary"
+                        android:textSize="11sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginVertical="14dp"
+                android:background="#22FFFFFF" />
+
+            <TextView
+                android:id="@+id/inixaEmailRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingVertical="6dp"
+                android:text="Official Mail: inixa.official@gmail.com"
+                android:textColor="@color/cyber_text_primary"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/inixaWebsiteRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingVertical="6dp"
+                android:text="Official Website: inixalab.vercel.app"
+                android:textColor="@color/cyber_cyan"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/inixaGithubRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingVertical="6dp"
+                android:text="GitHub: github.com/inixa-official"
+                android:textColor="@color/cyber_cyan"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/inixaLinkedinRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingVertical="6dp"
+                android:text="LinkedIn: linkedin.com/in/inixa-org-436107456"
+                android:textColor="@color/cyber_cyan"
+                android:textSize="13sp" />
+        </LinearLayout>
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

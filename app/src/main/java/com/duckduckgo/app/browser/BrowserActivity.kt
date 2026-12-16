@@ -485,6 +485,8 @@ open class BrowserActivity : DuckDuckGoActivity() {
 
         setContentView(binding.root)
 
+        maybeShowInixaFirstLaunchSplash(savedInstanceState)
+
         initializeTabs(savedInstanceState)
 
         if (savedInstanceState == null &&
@@ -538,6 +540,27 @@ open class BrowserActivity : DuckDuckGoActivity() {
                 intent?.removeExtra(DELETED_TAB_COUNT_EXTRA)
             }
         }
+    }
+
+    private fun maybeShowInixaFirstLaunchSplash(savedInstanceState: Bundle?) {
+        if (savedInstanceState != null) return
+        val prefs = getSharedPreferences("inixa_prefs", MODE_PRIVATE)
+        if (prefs.getBoolean("inixa_splash_shown", false)) return
+        prefs.edit().putBoolean("inixa_splash_shown", true).apply()
+
+        val splash = binding.inixaSplashOverlay
+        splash.alpha = 1f
+        splash.visibility = View.VISIBLE
+        splash.postDelayed(
+            {
+                splash.animate()
+                    .alpha(0f)
+                    .setDuration(420L)
+                    .withEndAction { splash.visibility = View.GONE }
+                    .start()
+            },
+            1800L,
+        )
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

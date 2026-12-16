@@ -69,6 +69,10 @@ android {
         }
 
         namespace 'com.duckduckgo.app.browser'
+        resConfigs "en"
+        ndk {
+            abiFilters "arm64-v8a"
+        }
     }
     buildFeatures {
         viewBinding = true
@@ -147,6 +151,7 @@ android {
         }
         release {
             minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             manifestPlaceholders = [
                     appIcon     : "@mipmap/ic_launcher_red",
@@ -158,8 +163,8 @@ android {
             } else if (isValidSigningConfig(signingConfigs.release)) {
                 signingConfig = signingConfigs.release
             } else {
-                println "Signing properties not found, release artifacts will not be signed."
-                signingConfig = null
+                println "Signing properties not found, falling back to debug signing for installable release APK."
+                signingConfig = signingConfigs.debug
             }
         }
     }
@@ -622,7 +627,7 @@ dependencies {
     coreLibraryDesugaring Android.tools.desugarJdkLibs
 
     ksp project(':codegen-ksp')
-    ksp "com.github.bumptech.glide:ksp:_"
+    // ksp "com.github.bumptech.glide:ksp:_"
     ksp AndroidX.room.compiler
 
     lintChecks project(":lint-rules")
