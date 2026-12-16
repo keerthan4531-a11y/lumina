@@ -49,10 +49,10 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Build Lightweight Signed InternalRelease APK
+      - name: Build Lightweight Signed PlayRelease APK
         run: |
           set -o pipefail
-          ./gradlew :app:assembleInternalRelease -PuseProprietaryFont=false -x lintVitalInternalRelease -x lintVitalAnalyzeInternalRelease -PabortOnError=false --no-daemon -Dorg.gradle.java.home="$JAVA_HOME" 2>&1 | tee build.log
+          ./gradlew :app:assemblePlayRelease -PuseProprietaryFont=false -x lintVitalPlayRelease -x lintVitalAnalyzePlayRelease -PabortOnError=false --no-daemon -Dorg.gradle.java.home="$JAVA_HOME" 2>&1 | tee build.log
 
       - name: Dump Failure Tail to Summary
         if: failure()
@@ -63,11 +63,11 @@ jobs:
           echo '```' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Show APK Size
-        run: ls -lh app/build/outputs/apk/internal/release/*.apk
+        run: ls -lh app/build/outputs/apk/play/release/*.apk
 
       - name: Upload Lumina APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: lumina-release-apk
-          path: app/build/outputs/apk/internal/release/*.apk
+          path: app/build/outputs/apk/play/release/*.apk
           retention-days: 30

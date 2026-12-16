@@ -120,17 +120,6 @@ fun BearBoxLuminaHome(
     val haptic = LocalHapticFeedback.current
     var query by remember { mutableStateOf("") }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "bearBoxAurora")
-    val pulse by infiniteTransition.animateFloat(
-        initialValue = 0.88f,
-        targetValue = 1.12f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(4200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "auroraPulse",
-    )
-
     val topics = remember { listOf("For You", "Tech", "Privacy", "World", "AI") }
     val shortcuts = remember {
         listOf(
@@ -156,7 +145,7 @@ fun BearBoxLuminaHome(
         ) {
             Box(
                 modifier = Modifier
-                    .size((240 * pulse).dp)
+                    .size(240.dp)
                     .offset(x = (-30).dp, y = 10.dp)
                     .blur(72.dp)
                     .background(
@@ -171,7 +160,7 @@ fun BearBoxLuminaHome(
             )
             Box(
                 modifier = Modifier
-                    .size((280 * pulse).dp)
+                    .size(280.dp)
                     .align(Alignment.TopEnd)
                     .offset(x = 50.dp, y = 100.dp)
                     .blur(84.dp)
@@ -582,32 +571,9 @@ private fun BearBoxGlassNewsCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .drawBackdrop(
-                backdrop = backdrop,
-                shape = { shape },
-                effects = {
-                    vibrancy()
-                    blur(14.dp.toPx())
-                    lens(14.dp.toPx(), 26.dp.toPx(), true)
-                },
-                highlight = { Highlight.Default },
-                layerBlock = {
-                    val progress = highlight.pressProgress
-                    val scale = lerp(1f, 0.97f, progress)
-                    val maxOffset = size.minDimension
-                    val offset = highlight.offset
-                    translationX = maxOffset * tanh(0.03f * offset.x / maxOffset)
-                    translationY = maxOffset * tanh(0.03f * offset.y / maxOffset)
-                    val angle = atan2(offset.y, offset.x)
-                    val dragScale = 2.dp.toPx() / size.height
-                    scaleX = scale + dragScale * abs(cos(angle) * offset.x / size.maxDimension) * (size.width / size.height).fastCoerceAtMost(1f)
-                    scaleY = scale + dragScale * abs(sin(angle) * offset.y / size.maxDimension) * (size.height / size.width).fastCoerceAtMost(1f)
-                },
-                onDrawSurface = { drawRect(BearBoxPalette.GlassCardFilm) },
-            )
+            .background(BearBoxPalette.GlassCardFilm, shape)
             .border(0.6.dp, Color.White.copy(alpha = 0.14f), shape)
             .clip(shape)
-            .then(highlight.modifier)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

@@ -20,10 +20,7 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 
--dontoptimize
-
-# disable obfuscation
--dontobfuscate
+# R8 optimization and obfuscation enabled for lightweight APK (<45MB)
 
 # required for crash and ANR traces
 -keepattributes SourceFile,LineNumberTable
