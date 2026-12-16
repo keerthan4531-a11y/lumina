@@ -600,6 +600,13 @@ class OmnibarLayout @JvmOverloads constructor(
         omniBarButtonTransitionSet.doOnEnd {
             omnibarTextInput.requestLayout()
         }
+
+        if (viewState.viewMode is ViewMode.NewTab && !omnibarTextInput.hasFocus()) {
+            omniBarContainer.isInvisible = true
+            omnibarCardShadow.isInvisible = true
+            toolbarContainer.setBackgroundColor(Color.TRANSPARENT)
+            toolbar.setBackgroundColor(Color.TRANSPARENT)
+        }
     }
 
     private fun renderPosition() {
@@ -832,17 +839,13 @@ class OmnibarLayout @JvmOverloads constructor(
             ensureBrowserAddressFieldVisible()
             renderOmnibarText(viewState)
             renderLeadingIconState(viewState)
-            defaultToolbarBackground?.let {
-                if (toolbarContainer.background != it) {
-                    toolbarContainer.background = it.constantState?.newDrawable() ?: it
-                }
-            }
+            toolbarContainer.setBackgroundColor(Color.parseColor("#0A0A0F"))
+            toolbar.setBackgroundColor(Color.parseColor("#0A0A0F"))
         } else {
-            // On Google-style New Tab page, the central Google search bar is the main search bar.
-            // Hide the duplicate top search address field to eliminate double search bars and blend seamlessly.
             omniBarContainer.isInvisible = true
             omnibarCardShadow.isGone = true
             toolbarContainer.setBackgroundColor(Color.TRANSPARENT)
+            toolbar.setBackgroundColor(Color.TRANSPARENT)
         }
         renderTabIcon(viewState)
         renderPulseAnimation(viewState)
@@ -853,11 +856,8 @@ class OmnibarLayout @JvmOverloads constructor(
         // a prior hide leaves an empty toolbar strip with only the trailing icons (especially noticeable
         // with a bottom omnibar after tab swipe).
         ensureBrowserAddressFieldVisible()
-        defaultToolbarBackground?.let {
-            if (toolbarContainer.background != it) {
-                toolbarContainer.background = it.constantState?.newDrawable() ?: it
-            }
-        }
+        toolbarContainer.setBackgroundColor(Color.parseColor("#0A0A0F"))
+        toolbar.setBackgroundColor(Color.parseColor("#0A0A0F"))
 
         renderOmnibarText(viewState)
         if (viewState.expanded) {

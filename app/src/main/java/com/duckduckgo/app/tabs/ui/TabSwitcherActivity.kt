@@ -33,6 +33,11 @@ import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.appcompat.app.AppCompatDelegate.FEATURE_SUPPORT_ACTION_BAR
 import androidx.appcompat.widget.Toolbar
 import androidx.core.text.HtmlCompat
@@ -265,6 +270,8 @@ class TabSwitcherActivity :
 
     private lateinit var tabTouchHelper: TabTouchHelper
     private lateinit var tabsRecycler: RecyclerView
+    private var composeTabs by mutableStateOf<List<com.duckduckgo.app.tabs.model.TabEntity>>(emptyList())
+    private var composeActiveTabId by mutableStateOf<String?>(null)
     private lateinit var tabsContainer: FrameLayout
     private lateinit var tabItemDecorator: TabItemDecorator
     private lateinit var toolbar: Toolbar
@@ -475,6 +482,18 @@ class TabSwitcherActivity :
 
     private fun configureViewReferences() {
         tabsRecycler = findViewById(R.id.tabsRecycler)
+        findViewById<ComposeView>(R.id.bearBoxTabsComposeView)?.apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setContent {
+                BearBoxTabSwitcher(
+                    tabs = composeTabs,
+                    activeTabId = composeActiveTabId,
+                    onTabSelected = { tab -> onTabSelected(tab.tabId) },
+                    onTabClosed = { index, _ -> onTabDeleted(index, deletedBySwipe = true) },
+                    onNewTabClicked = { onNewTabRequested(fromOverflowMenu = false) },
+                )
+            }
+        }
 
         when (settingsDataStore.omnibarType) {
             OmnibarType.SINGLE_TOP -> {
@@ -724,6 +743,9 @@ class TabSwitcherActivity :
                         (firstTimeLoadingTabsList || fadingInAfterRecreate)
 
                     tabsAdapter.updateData(it.tabSwitcherItems) {
+                        composeTabs = it.tabs.map { tabItem -> tabItem.tabEntity }
+                        composeActiveTabId = it.tabs.firstOrNull { tabItem -> tabItem.tabEntity.viewed }?.tabEntity?.tabId
+                            ?: it.tabs.firstOrNull()?.tabEntity?.tabId
                         pendingToggleScrollAnchor?.let { anchor -> scrollPositionToTop(anchor) }
 
                         val scrolled = shouldTryScroll && scrollToActiveTab(it.tabSwitcherItems)
@@ -731,15 +753,8 @@ class TabSwitcherActivity :
 
                         if (fadingInAfterRecreate && !fadeInAnimationStarted && it.tabs.isNotEmpty()) {
                             fadeInAnimationStarted = true
-                            tabsRecycler.show()
-                            tabsRecycler.animate()
-                                .alpha(1f)
-                                .setDuration(MODE_SWITCH_FADE_IN_MS)
-                                .withEndAction {
-                                    fadingInAfterRecreate = false
-                                    tabsRecycler.itemAnimator = DefaultItemAnimator()
-                                }
-                                .start()
+                            fadingInAfterRecreate = false
+                            tabsRecycler.itemAnimator = DefaultItemAnimator()
                         }
                     }
                 }

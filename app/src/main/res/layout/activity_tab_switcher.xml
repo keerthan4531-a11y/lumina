@@ -20,6 +20,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:orientation="vertical"
     android:animateLayoutChanges="true"
+    android:background="#0A0A0F"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
@@ -53,10 +54,16 @@
             android:layout_gravity="top"
             android:elevation="20dp" />
 
+        <androidx.compose.ui.platform.ComposeView
+            android:id="@+id/bearBoxTabsComposeView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/tabsRecycler"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:visibility="gone"
             android:clipToPadding="false"
             android:padding="@dimen/keyline_2"
             app:layoutManager="androidx.recyclerview.widget.GridLayoutManager"

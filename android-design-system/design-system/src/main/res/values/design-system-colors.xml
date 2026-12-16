@@ -291,15 +291,15 @@
     <!-- Accents -->
     <color name="accent_content_primary_dark">@color/blue80</color>
 
-    <!-- Backgrounds -->
-    <color name="background_background_dark">#282828</color>
-    <color name="background_surface_dark">#373737</color>
-    <color name="background_surface_secondary_dark">#2F2F2F</color>
-    <color name="background_surface_tertiary_dark">@color/gray85</color>
-    <color name="background_window_dark">#3D3D3D</color>
-    <color name="background_duck_ai_dark">#111111</color>
-    <color name="background_canvas_dark">#1F1F1F</color>
-    <color name="background_container_dark">#404145</color>
+    <!-- Backgrounds (BearBox-Ultra Liquid Glass Dark Palette) -->
+    <color name="background_background_dark">#0A0A0F</color>
+    <color name="background_surface_dark">#0E1018</color>
+    <color name="background_surface_secondary_dark">#171B2B</color>
+    <color name="background_surface_tertiary_dark">#1D2235</color>
+    <color name="background_window_dark">#131624</color>
+    <color name="background_duck_ai_dark">#0A0A0F</color>
+    <color name="background_canvas_dark">#0F121D</color>
+    <color name="background_container_dark">#1E2336</color>
 
     <!-- Text -->
     <color name="text_primary_dark">#E6FFFFFF</color>

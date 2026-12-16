@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Deep Glass Drop Shadow -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="18dp" />
+            <solid android:color="#4D000000" />
+        </shape>
+    </item>
+
+    <!-- Liquid Glass Surface with Gradient Tint -->
+    <item
+        android:bottom="1dp"
+        android:left="1dp"
+        android:right="1dp"
+        android:top="1dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="16dp" />
+            <gradient
+                android:angle="135"
+                android:endColor="#E612131D"
+                android:startColor="#F01C1D2B"
+                android:type="linear" />
+            <stroke
+                android:width="1dp"
+                android:color="#2EFFFFFF" />
+        </shape>
+    </item>
+
+    <!-- Top Specular Refraction Sheen -->
+    <item
+        android:bottom="80dp"
+        android:left="6dp"
+        android:right="6dp"
+        android:top="2dp">
+        <shape android:shape="rectangle">
+            <corners android:topLeftRadius="14dp" android:topRightRadius="14dp" />
+            <gradient
+                android:angle="270"
+                android:endColor="#00FFFFFF"
+                android:startColor="#20FFFFFF"
+                android:type="linear" />
+        </shape>
+    </item>
+</layer-list>

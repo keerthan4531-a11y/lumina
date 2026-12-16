@@ -10,6 +10,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -53,10 +54,11 @@ class DampedDragAnimation(
     private val mutatorMutex = MutatorMutex()
 
     private val velocityTracker = VelocityTracker()
+    private var _liveTargetValue: Float = initialValue
 
     val value: Float get() = valueAnimation.value
     val progress: Float get() = (value - valueRange.start) / (valueRange.endInclusive - valueRange.start)
-    val targetValue: Float get() = valueAnimation.targetValue
+    val targetValue: Float get() = _liveTargetValue
     val pressProgress: Float get() = pressProgressAnimation.value
     val scaleX: Float get() = scaleXAnimation.value
     val scaleY: Float get() = scaleYAnimation.value
@@ -105,19 +107,30 @@ class DampedDragAnimation(
         }
     }
 
+    fun snapValue(value: Float) {
+        val clamped = value.coerceIn(valueRange)
+        _liveTargetValue = clamped
+        animationScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            valueAnimation.snapTo(clamped)
+            updateVelocity()
+        }
+    }
+
     fun updateValue(value: Float) {
-        val targetValue = value.coerceIn(valueRange)
+        val clamped = value.coerceIn(valueRange)
+        _liveTargetValue = clamped
         animationScope.launch {
-            launch { valueAnimation.animateTo(targetValue, valueAnimationSpec) { updateVelocity() } }
+            launch { valueAnimation.animateTo(clamped, valueAnimationSpec) { updateVelocity() } }
         }
     }
 
     fun animateToValue(value: Float) {
+        val clamped = value.coerceIn(valueRange)
+        _liveTargetValue = clamped
         animationScope.launch {
             mutatorMutex.mutate {
                 press()
-                val targetValue = value.coerceIn(valueRange)
-                launch { valueAnimation.animateTo(targetValue, valueAnimationSpec) }
+                launch { valueAnimation.animateTo(clamped, valueAnimationSpec) }
                 if (velocity != 0f) {
                     launch { velocityAnimation.animateTo(0f, velocityAnimationSpec) }
                 }

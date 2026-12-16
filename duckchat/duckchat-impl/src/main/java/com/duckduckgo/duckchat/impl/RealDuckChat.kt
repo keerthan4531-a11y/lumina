@@ -977,8 +977,7 @@ class RealDuckChat @Inject constructor(
 
     private inline fun toggleSelectionFor(defaultPosition: String?, lastUsedPosition: () -> String?): NativeInputState.ToggleSelection {
         val default = DefaultTogglePosition.fromName(defaultPosition)
-        val configured = if (default == DefaultTogglePosition.LAST_USED) DefaultTogglePosition.fromName(lastUsedPosition()) else default
-        return when (configured) {
+        return when (default) {
             DefaultTogglePosition.DUCK_AI -> NativeInputState.ToggleSelection.DUCK_AI
             else -> NativeInputState.ToggleSelection.SEARCH
         }

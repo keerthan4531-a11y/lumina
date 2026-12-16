@@ -33,7 +33,37 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.lifecycle.findViewTreeViewModelStoreOwner
 import androidx.lifecycle.lifecycleScope
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.duckduckgo.app.browser.R
 import com.duckduckgo.app.browser.databinding.ViewBrowserNavigationBarBinding
+import com.duckduckgo.common.ui.foldingdock.FoldingDock
+import com.duckduckgo.common.ui.foldingdock.FoldingDockTab
+import com.duckduckgo.common.ui.liquid.LocalAppBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.catalog.components.LiquidBottomTab
+import com.kyant.backdrop.catalog.components.LiquidBottomTabs
 import com.duckduckgo.app.browser.navigation.bar.view.BrowserNavigationBarViewModel.Command
 import com.duckduckgo.app.browser.navigation.bar.view.BrowserNavigationBarViewModel.Command.NotifyAutofillButtonClicked
 import com.duckduckgo.app.browser.navigation.bar.view.BrowserNavigationBarViewModel.Command.NotifyBookmarksButtonClicked
@@ -109,6 +139,10 @@ class BrowserNavigationBarView @JvmOverloads constructor(
 
     var browserNavigationBarObserver: BrowserNavigationBarObserver? = null
 
+    private var composeViewState by mutableStateOf<ViewState?>(null)
+    private var selectedDockKey by mutableStateOf("bookmarks")
+    private var isDockFolded by mutableStateOf(false)
+
     fun setViewMode(viewMode: ViewMode) {
         doOnAttach {
             viewModel.setViewMode(viewMode)
@@ -160,6 +194,196 @@ class BrowserNavigationBarView @JvmOverloads constructor(
             .onEach(::renderView)
             .launchIn(coroutineScope)
 
+        binding.foldingDockComposeView.setViewCompositionStrategy(
+            ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool,
+        )
+        binding.foldingDockComposeView.setContent {
+            val state = composeViewState
+            if (state != null && state.isVisible) {
+                val backdrop = rememberLayerBackdrop()
+                val dockTabs = buildList {
+                    if (state.newTabButtonVisible) {
+                        add(
+                            FoldingDockTab(
+                                key = "new_tab",
+                                title = "New Tab",
+                                icon = com.duckduckgo.mobile.android.R.drawable.ic_add_24,
+                                onClick = {
+                                    selectedDockKey = "new_tab"
+                                    viewModel.onNewTabButtonClicked()
+                                },
+                            ),
+                        )
+                    }
+                    if (state.autofillButtonVisible) {
+                        add(
+                            FoldingDockTab(
+                                key = "autofill",
+                                title = "Autofill",
+                                icon = com.duckduckgo.mobile.android.R.drawable.ic_key_24,
+                                onClick = {
+                                    selectedDockKey = "autofill"
+                                    viewModel.onAutofillButtonClicked()
+                                },
+                            ),
+                        )
+                    }
+                    if (state.bookmarksButtonVisible) {
+                        add(
+                            FoldingDockTab(
+                                key = "bookmarks",
+                                title = "Bookmarks",
+                                icon = com.duckduckgo.mobile.android.R.drawable.ic_bookmarks_24,
+                                onClick = {
+                                    selectedDockKey = "bookmarks"
+                                    viewModel.onBookmarksButtonClicked()
+                                },
+                            ),
+                        )
+                    }
+                    if (state.fireButtonVisible) {
+                        add(
+                            FoldingDockTab(
+                                key = "fire",
+                                title = "Fire",
+                                icon = com.duckduckgo.mobile.android.R.drawable.ic_fire_24,
+                                onClick = {
+                                    selectedDockKey = "fire"
+                                    viewModel.onFireButtonClicked()
+                                },
+                            ),
+                        )
+                    }
+                    if (state.tabsButtonVisible) {
+                        add(
+                            FoldingDockTab(
+                                key = "tabs",
+                                title = if (state.tabsCount > 0) "Tabs (${state.tabsCount})" else "Tabs",
+                                icon = com.duckduckgo.mobile.android.R.drawable.ic_tab_24,
+                                onClick = {
+                                    selectedDockKey = "tabs"
+                                    viewModel.onTabsButtonClicked()
+                                },
+                            ),
+                        )
+                    }
+                    add(
+                        FoldingDockTab(
+                            key = "menu",
+                            title = "Menu",
+                            icon = com.duckduckgo.mobile.android.R.drawable.ic_menu_vertical_24,
+                            onClick = {
+                                selectedDockKey = "menu"
+                                viewModel.onMenuButtonClicked()
+                            },
+                        ),
+                    )
+                }
+
+                CompositionLocalProvider(LocalAppBackdrop provides backdrop) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                    ) {
+                        // Ambient backdrop layer so FoldingDock shader refracts rich depth
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .layerBackdrop(backdrop)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color(0x000A0A0F),
+                                            Color(0xCC0A0A0F),
+                                        ),
+                                    ),
+                                ),
+                        )
+                        val haptic = LocalHapticFeedback.current
+                        val contentTabs = dockTabs.dropLast(1)
+                        val selectedContentIndex = contentTabs.indexOfFirst { it.key == selectedDockKey }.coerceAtLeast(0)
+                        FoldingDock(
+                            tabs = dockTabs,
+                            selectedKey = selectedDockKey,
+                            folded = isDockFolded,
+                            onUnfold = { isDockFolded = false },
+                            hasSearchTab = true,
+                            showLabels = true,
+                            accentColor = Color(0xFF00E5FF),
+                            openBar = if (contentTabs.size >= 2) {
+                                { barModifier ->
+                                    LiquidBottomTabs(
+                                        selectedTabIndex = { selectedContentIndex },
+                                        onTabSelected = { idx ->
+                                            val tab = contentTabs.getOrNull(idx)
+                                            if (tab != null && tab.key != selectedDockKey) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                tab.onClick()
+                                            }
+                                        },
+                                        backdrop = backdrop,
+                                        tabsCount = contentTabs.size,
+                                        modifier = barModifier.height(64.dp),
+                                    ) {
+                                        contentTabs.forEach { tab ->
+                                            val isSelected = tab.key == selectedDockKey
+                                            LiquidBottomTab(
+                                                onClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    tab.onClick()
+                                                },
+                                            ) {
+                                                Icon(
+                                                    painter = painterResource(id = tab.icon),
+                                                    contentDescription = tab.title,
+                                                    tint = if (isSelected) Color(0xFF00E5FF) else Color(0xFFE8EAED),
+                                                    modifier = Modifier.size(22.dp),
+                                                )
+                                                Text(
+                                                    text = tab.title,
+                                                    color = if (isSelected) Color(0xFF00E5FF) else Color(0xFF9AA0A6),
+                                                    fontSize = 10.sp,
+                                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        listOf(
+            binding.newTabButton,
+            binding.autofillButton,
+            binding.bookmarksButton,
+            binding.fireButton,
+            binding.tabsButton,
+            binding.menuButton,
+        ).forEach { btn ->
+            btn.setOnTouchListener { v, event ->
+                when (event.action) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                        v.animate().scaleX(0.85f).scaleY(0.85f).setDuration(110)
+                            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+                    }
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                        v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(300)
+                            .setInterpolator(android.view.animation.OvershootInterpolator(2.2f)).start()
+                    }
+                }
+                false
+            }
+        }
+
         binding.newTabButton.setOnClickListener {
             viewModel.onNewTabButtonClicked()
         }
@@ -201,6 +425,7 @@ class BrowserNavigationBarView @JvmOverloads constructor(
     }
 
     private fun renderView(viewState: ViewState) {
+        composeViewState = viewState
         binding.root.isVisible = viewState.isVisible
 
         binding.newTabButton.isVisible = viewState.newTabButtonVisible
@@ -288,10 +513,10 @@ class BrowserNavigationBarView @JvmOverloads constructor(
         ): Boolean {
             if (dependency is OmnibarView && dependency.omnibarType == OmnibarType.SPLIT) {
                 val dependencyOffset = abs(dependency.top)
-                val offsetPercentage = dependencyOffset.toFloat() / dependency.measuredHeight.toFloat()
-                val childHeight = child.measuredHeight
-                val childOffset = childHeight * offsetPercentage
-                child.translationY = childOffset
+                val height = dependency.measuredHeight.toFloat().coerceAtLeast(1f)
+                val offsetPercentage = dependencyOffset.toFloat() / height
+                isDockFolded = offsetPercentage > 0.35f
+                child.translationY = 0f
                 return true
             }
             return false

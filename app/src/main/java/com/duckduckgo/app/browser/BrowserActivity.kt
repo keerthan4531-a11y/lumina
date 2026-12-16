@@ -480,6 +480,22 @@ open class BrowserActivity : DuckDuckGoActivity() {
 
         initializeTabs(savedInstanceState)
 
+        if (savedInstanceState == null &&
+            intent?.action == Intent.ACTION_MAIN &&
+            !intent.getBooleanExtra(OPEN_DUCK_CHAT, false) &&
+            intent.intentText == null &&
+            intent.getStringExtra(OPEN_EXISTING_TAB_ID_EXTRA) == null
+        ) {
+            isDuckChatVisible = false
+            lifecycleScope.launch {
+                val selectedId = tabManager.getSelectedTabId()
+                val activeTab = selectedId?.let { tabManager.getTabById(it) }
+                if (activeTab?.url?.let { duckChat.isDuckChatUrl(it.toUri()) } == true) {
+                    launchNewTab(skipHome = false, inputModeTarget = InputMode.SEARCH)
+                }
+            }
+        }
+
         setupFireDialogListener()
 
         viewModel.viewState
@@ -1649,6 +1665,24 @@ open class BrowserActivity : DuckDuckGoActivity() {
 
         if (swipingTabsFeature.isEnabled) {
             viewModel.onFullScreenModeChanged(isFullScreen())
+        }
+    }
+
+    fun launchSearch(query: String = "") {
+        val tab = currentTab ?: supportFragmentManager.fragments
+            .filterIsInstance<BrowserTabFragment>()
+            .firstOrNull { it.isVisible }
+        tab?.launchSearch(query) ?: run {
+            findViewById<View>(R.id.omnibarTextInputClickCatcher)?.performClick()
+        }
+    }
+
+    fun launchVoiceSearch() {
+        val tab = currentTab ?: supportFragmentManager.fragments
+            .filterIsInstance<BrowserTabFragment>()
+            .firstOrNull { it.isVisible }
+        tab?.launchVoiceSearch() ?: run {
+            findViewById<View>(R.id.voiceSearchButton)?.performClick()
         }
     }
 

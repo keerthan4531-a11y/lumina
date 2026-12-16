@@ -20,6 +20,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="#0A0A0F"
     tools:context="com.duckduckgo.app.browser.BrowserActivity">
 
     <include
@@ -51,7 +52,7 @@
         android:id="@+id/clearingInProgressView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="?attr/colorPrimaryDark"
+        android:background="#0A0A0F"
         android:visibility="gone" />
 
     <include

@@ -1675,6 +1675,43 @@ class BrowserTabFragment :
         launchPrivacyDashboard(toggle = false)
     }
 
+    fun launchSearch(query: String = "") {
+        removeDuckChatContextualSheet()
+        showNativeInput(query)
+    }
+
+    fun launchVoiceSearch() {
+        launchDirectSpeechRecognizer()
+    }
+
+    private fun launchDirectSpeechRecognizer() {
+        try {
+            val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(
+                    android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    android.speech.RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH,
+                )
+                putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Speak to search…")
+            }
+            directVoiceSearchLauncher.launch(intent)
+        } catch (_: Exception) {
+            onOmnibarVoiceSearchPressed()
+        }
+    }
+
+    private val directVoiceSearchLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            val matches = result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)
+            val spokenText = matches?.firstOrNull()?.trim()
+            if (!spokenText.isNullOrEmpty()) {
+                omnibar.setText(spokenText)
+                userEnteredQuery(spokenText)
+            }
+        }
+    }
+
     private fun onOmnibarVoiceSearchPressed() {
         webView?.onPause()
         hideKeyboard()
@@ -2504,7 +2541,9 @@ class BrowserTabFragment :
         browserNavigationBarIntegration.configureDuckAIViewMode()
         val forceImageGeneration = !nativeInputManager.isNativeInputShown() &&
             (browserActivity?.consumeDuckChatForceImageGeneration() ?: false)
-        showNativeInput(forceImageGeneration = forceImageGeneration, textSelection = browserActivity?.consumePendingDuckChatTextSelection())
+        if (browserActivity?.isDuckChatVisible == true) {
+            showNativeInput(forceImageGeneration = forceImageGeneration, textSelection = browserActivity?.consumePendingDuckChatTextSelection())
+        }
     }
 
     private fun showMaliciousWarning(

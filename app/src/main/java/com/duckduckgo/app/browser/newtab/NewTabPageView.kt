@@ -24,10 +24,21 @@ import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import android.util.AttributeSet
+import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.speech.RecognizerIntent
 import android.widget.LinearLayout
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.lifecycle.ViewModelProvider
@@ -164,6 +175,10 @@ class NewTabPageView @JvmOverloads constructor(
     private var logoAnimator: ValueAnimator? = null
     private var nextStepsSectionJob: Job? = null
 
+    private var composeNewsItems by mutableStateOf<List<LuminaNewsItem>>(emptyList())
+    private var composeSelectedTopicIndex by mutableIntStateOf(0)
+    private var composeIsLoadingNews by mutableStateOf(true)
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN && ntpEngagementTracker.shouldReportEngagement()) {
             hatchInteractionsPlugins.getPlugins().forEach { it.onNtpEngaged() }
@@ -224,19 +239,42 @@ class NewTabPageView @JvmOverloads constructor(
         }
     }
 
-    private fun triggerSearch() {
-        try {
-            val act = context as? android.app.Activity ?: return
-            val clickCatcher = act.findViewById<View>(R.id.omnibarTextInputClickCatcher)
-            if (clickCatcher != null) {
-                clickCatcher.performClick()
-            } else {
-                val input = act.findViewById<View>(R.id.omnibarTextInput)
-                input?.requestFocus()
-                input?.performClick()
-                val imm = act.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                input?.let { imm?.showSoftInput(it, InputMethodManager.SHOW_IMPLICIT) }
+    @SuppressLint("ClickableViewAccessibility")
+    private fun View.applyLiquidPressPhysics(scaleDown: Float = 0.94f) {
+        setOnTouchListener { v, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    v.animate()
+                        .scaleX(scaleDown)
+                        .scaleY(scaleDown)
+                        .setDuration(110)
+                        .setInterpolator(DecelerateInterpolator())
+                        .start()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.animate()
+                        .scaleX(1.0f)
+                        .scaleY(1.0f)
+                        .setDuration(300)
+                        .setInterpolator(OvershootInterpolator(2.2f))
+                        .start()
+                }
             }
+            false
+        }
+    }
+
+    private fun triggerSearch(query: String = "") {
+        try {
+            val act = context as? com.duckduckgo.app.browser.BrowserActivity
+            if (act != null) {
+                act.launchSearch(query)
+                return
+            }
+            binding.tvSearchPlaceholder.requestFocus()
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.showSoftInput(binding.tvSearchPlaceholder, InputMethodManager.SHOW_IMPLICIT)
         } catch (e: Exception) {
             logcat(WARN) { "Failed to trigger search: ${e.asLog()}" }
         }
@@ -244,22 +282,54 @@ class NewTabPageView @JvmOverloads constructor(
 
     private fun triggerVoiceSearch() {
         try {
-            val act = context as? android.app.Activity ?: return
-            val voiceBtn = act.findViewById<View>(R.id.voiceSearchButton)
-            if (voiceBtn != null && voiceBtn.visibility == View.VISIBLE) {
-                voiceBtn.performClick()
-            } else {
-                triggerSearch()
+            val act = context as? com.duckduckgo.app.browser.BrowserActivity
+            if (act != null) {
+                act.launchVoiceSearch()
+                return
             }
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak now...")
+            }
+            context.startActivity(intent)
         } catch (e: Exception) {
             triggerSearch()
         }
     }
 
     private fun setupLuminaSpaceTheme() {
-        // Search bar & placeholder click triggers search immediately
-        binding.luminaSearchBar.setOnClickListener { triggerSearch() }
-        binding.tvSearchPlaceholder.setOnClickListener { triggerSearch() }
+        // Direct interactive typing in center search bar
+        binding.tvSearchPlaceholder.setOnEditorActionListener { v, actionId, event ->
+            if (actionId == EditorInfo.IME_ACTION_SEARCH ||
+                (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
+            ) {
+                val q = v.text?.toString()?.trim().orEmpty()
+                if (q.isNotEmpty()) {
+                    submitUrl(q)
+                }
+                true
+            } else {
+                false
+            }
+        }
+
+        // Tapping the outer search bar pill focuses input and requests keyboard
+        binding.luminaSearchBar.setOnClickListener {
+            binding.tvSearchPlaceholder.requestFocus()
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.showSoftInput(binding.tvSearchPlaceholder, InputMethodManager.SHOW_IMPLICIT)
+        }
+
+        // Bear-box-ultra tactile spring touch physics
+        binding.luminaSearchBar.applyLiquidPressPhysics(scaleDown = 0.97f)
+        binding.btnVoiceSearch.applyLiquidPressPhysics(scaleDown = 0.88f)
+        binding.btnAiLens.applyLiquidPressPhysics(scaleDown = 0.88f)
+        binding.cardCatMode.applyLiquidPressPhysics(scaleDown = 0.92f)
+        binding.cardExplore.applyLiquidPressPhysics(scaleDown = 0.92f)
+        binding.cardNews.applyLiquidPressPhysics(scaleDown = 0.92f)
+        binding.glanceBar.applyLiquidPressPhysics(scaleDown = 0.96f)
+        binding.cardQuickSports.applyLiquidPressPhysics(scaleDown = 0.92f)
+        binding.cardQuickSunrise.applyLiquidPressPhysics(scaleDown = 0.92f)
 
         // Google 4-Color Voice Mic Action
         binding.btnVoiceSearch.setOnClickListener { triggerVoiceSearch() }
@@ -315,45 +385,147 @@ class NewTabPageView @JvmOverloads constructor(
             } catch (e: Exception) {}
         }
 
-        // Filter menu button (top-left settings icon)
-        binding.btnFilterMenu.setOnClickListener {
-            try {
-                launchAppTPOnboardingScreen()
-            } catch (e: Exception) {}
-        }
+        // Initialize Real Discover News Engine & Liquid Segmented Tabs
+        setupBearBoxComposeHome()
+        setupLiquidSegmentedTabs()
+        loadDynamicNewsFeed()
+    }
 
-        // Profile avatar (top-right cat avatar)
-        binding.btnProfileAvatar.setOnClickListener {
-            try {
-                val intent = Intent(context, com.duckduckgo.app.profile.ProfileActivity::class.java)
-                context.startActivity(intent)
-            } catch (e: Exception) {}
+    private fun setupBearBoxComposeHome() {
+        val topics = listOf(null, "Technology", "Privacy Cybersecurity", "World", "Artificial Intelligence")
+        binding.liquidHomeComposeView.setViewCompositionStrategy(
+            ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool,
+        )
+        binding.liquidHomeComposeView.setContent {
+            BearBoxLuminaHome(
+                newsItems = composeNewsItems,
+                selectedTopicIndex = composeSelectedTopicIndex,
+                isLoadingNews = composeIsLoadingNews,
+                onSearchSubmit = { query ->
+                    try {
+                        submitUrl(query)
+                    } catch (_: Exception) {
+                        triggerSearch(query)
+                    }
+                },
+                onVoiceClicked = { triggerVoiceSearch() },
+                onAiChatClicked = {
+                    try {
+                        context.startActivity(browserNav.openDuckChat(context, duckChatUrl = "https://duck.ai"))
+                    } catch (_: Exception) {
+                        triggerSearch()
+                    }
+                },
+                onQuickLinkClicked = { url ->
+                    try {
+                        submitUrl(url)
+                    } catch (_: Exception) {}
+                },
+                onTopicSelected = { index ->
+                    composeSelectedTopicIndex = index
+                    loadDynamicNewsFeed(topics.getOrNull(index))
+                },
+                onNewsClicked = { link ->
+                    try {
+                        submitUrl(link)
+                    } catch (_: Exception) {}
+                },
+            )
         }
+    }
 
-        // Feed card 1: James Webb article
-        binding.cardDiscover1.setOnClickListener {
-            try {
-                submitUrl("https://duckduckgo.com/?q=James+Webb+Telescope+K2-18b")
-            } catch (e: Exception) {}
+    private val newsFeedRepo by lazy { LuminaNewsFeedRepository() }
+
+    private fun setupLiquidSegmentedTabs() {
+        val tabs = listOf(
+            binding.tabForYou to null,
+            binding.tabTech to "Technology",
+            binding.tabPrivacy to "Privacy Cybersecurity",
+            binding.tabWorld to "World",
+            binding.tabAI to "Artificial Intelligence",
+        )
+
+        tabs.forEach { (view, topic) ->
+            view.applyLiquidPressPhysics(scaleDown = 0.90f)
+            view.setOnClickListener {
+                tabs.forEach { (otherView, _) ->
+                    if (otherView == view) {
+                        otherView.setBackgroundResource(R.drawable.bg_liquid_tab_active)
+                        otherView.setTextColor(android.graphics.Color.WHITE)
+                        otherView.setTypeface(null, android.graphics.Typeface.BOLD)
+                    } else {
+                        otherView.setBackgroundResource(0)
+                        otherView.setTextColor(android.graphics.Color.parseColor("#FF9AA0A6"))
+                        otherView.setTypeface(null, android.graphics.Typeface.NORMAL)
+                    }
+                }
+                loadDynamicNewsFeed(topic)
+            }
         }
+    }
 
-        // Feed card 2: Encryption/Shield article
-        binding.cardDiscover2.setOnClickListener {
-            launchAppTPOnboardingScreen()
-        }
-
-        // Feed card 3: SpaceX article
-        binding.cardDiscover3.setOnClickListener {
+    private fun loadDynamicNewsFeed(topic: String? = null) {
+        val owner = findViewTreeLifecycleOwner() ?: return
+        composeIsLoadingNews = true
+        owner.lifecycleScope.launch {
             try {
-                submitUrl("https://duckduckgo.com/?q=SpaceX+Starship+orbital+refueling")
-            } catch (e: Exception) {}
+                val news = newsFeedRepo.fetchTopNews(topic)
+                if (news.isNotEmpty()) {
+                    composeNewsItems = news
+                    bindNewsFeed(news)
+                }
+            } catch (e: Exception) {
+                logcat(WARN) { "Failed to load dynamic news feed: ${e.asLog()}" }
+            } finally {
+                composeIsLoadingNews = false
+            }
         }
+    }
 
-        // Feed card 4: AI Privacy report article
-        binding.cardDiscover4.setOnClickListener {
-            try {
-                submitUrl("https://duckduckgo.com/?q=AI+privacy+and+tracking+protection")
-            } catch (e: Exception) {}
+    private fun bindNewsFeed(news: List<LuminaNewsItem>) {
+        if (news.isNotEmpty()) {
+            val item1 = news[0]
+            binding.tvDiscoverTitle1.text = item1.title
+            binding.tvDiscoverSource1.text = item1.source
+            binding.cardDiscover1.applyLiquidPressPhysics(0.97f)
+            binding.cardDiscover1.setOnClickListener {
+                try {
+                    submitUrl(item1.link)
+                } catch (e: Exception) {}
+            }
+        }
+        if (news.size > 1) {
+            val item2 = news[1]
+            binding.tvDiscoverTitle2.text = item2.title
+            binding.tvDiscoverSource2.text = item2.source
+            binding.cardDiscover2.applyLiquidPressPhysics(0.97f)
+            binding.cardDiscover2.setOnClickListener {
+                try {
+                    submitUrl(item2.link)
+                } catch (e: Exception) {}
+            }
+        }
+        if (news.size > 2) {
+            val item3 = news[2]
+            binding.tvDiscoverTitle3.text = item3.title
+            binding.tvDiscoverSource3.text = item3.source
+            binding.cardDiscover3.applyLiquidPressPhysics(0.97f)
+            binding.cardDiscover3.setOnClickListener {
+                try {
+                    submitUrl(item3.link)
+                } catch (e: Exception) {}
+            }
+        }
+        if (news.size > 3) {
+            val item4 = news[3]
+            binding.tvDiscoverTitle4.text = item4.title
+            binding.tvDiscoverSource4.text = item4.source
+            binding.cardDiscover4.applyLiquidPressPhysics(0.97f)
+            binding.cardDiscover4.setOnClickListener {
+                try {
+                    submitUrl(item4.link)
+                } catch (e: Exception) {}
+            }
         }
     }
 

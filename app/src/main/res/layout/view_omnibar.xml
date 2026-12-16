@@ -36,7 +36,7 @@
             android:id="@+id/toolbarContainer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="?attr/daxColorToolbar">
+            android:background="@android:color/transparent">
 
             <ImageView
                 android:id="@+id/duckAiSidebar"
@@ -84,6 +84,8 @@
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:theme="?attr/daxOmnibarThemeOverlay"
+                        app:cardBackgroundColor="@android:color/transparent"
+                        app:cardCornerRadius="28dp"
                         app:cardElevation="0dp"
                         app:strokeWidth="0dp">
 
@@ -91,7 +93,8 @@
                             android:id="@+id/omniBarContentContainer"
                             android:layout_width="match_parent"
                             android:layout_height="match_parent"
-                            android:layout_gravity="center">
+                            android:layout_gravity="center"
+                            android:background="@drawable/bg_search_pill_clean">
 
                             <ProgressBar
                                 android:id="@+id/pageLoadingIndicator"

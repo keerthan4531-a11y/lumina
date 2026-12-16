@@ -39,7 +39,7 @@
         android:layout_height="wrap_content"
         android:visibility="gone" />
 
-    <!-- Hidden stubs for compatibility with NewTabPageView controller -->
+    <!-- Stubs for compatibility with NewTabPageView controller -->
     <View
         android:id="@+id/cardFreezeTracker"
         android:layout_width="0dp"
@@ -52,67 +52,39 @@
         android:layout_height="0dp"
         android:visibility="gone" />
 
-    <!-- ===== TOP HEADER: SETTINGS & PROFILE AVATAR ===== -->
-    <RelativeLayout
+    <View
+        android:id="@+id/btnFilterMenu"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:visibility="gone" />
+
+    <View
+        android:id="@+id/btnProfileAvatar"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:visibility="gone" />
+
+    <!-- Real BearBox-Ultra Liquid Glass Compose Home Screen -->
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/liquidHomeComposeView"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <!-- Legacy XML views kept hidden to preserve ViewBinding compatibility -->
+    <LinearLayout
+        android:id="@+id/legacyXmlHomeContainer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingStart="20dp"
-        android:paddingTop="16dp"
-        android:paddingEnd="20dp"
-        android:paddingBottom="4dp">
+        android:orientation="vertical"
+        android:visibility="gone">
 
-        <!-- Top-left settings/filter icon -->
-        <FrameLayout
-            android:id="@+id/btnFilterMenu"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_alignParentStart="true"
-            android:layout_centerVertical="true"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:clickable="true"
-            android:focusable="true">
-
-            <ImageView
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:layout_gravity="center"
-                android:src="@drawable/ic_cyber_settings"
-                app:tint="#FF9AA0A6" />
-        </FrameLayout>
-
-        <!-- Top-right profile avatar -->
-        <FrameLayout
-            android:id="@+id/btnProfileAvatar"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_alignParentEnd="true"
-            android:layout_centerVertical="true"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:clickable="true"
-            android:focusable="true">
-
-            <FrameLayout
-                android:layout_width="34dp"
-                android:layout_height="34dp"
-                android:layout_gravity="center"
-                android:background="@drawable/bg_source_avatar_circle">
-
-                <ImageView
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
-                    android:layout_gravity="center"
-                    android:src="@drawable/ic_cat_head_vector" />
-            </FrameLayout>
-        </FrameLayout>
-    </RelativeLayout>
-
-    <!-- ===== LUMINA BRANDING (Google-style centered hero) ===== -->
+    <!-- ===== LUMINA BRANDING (Clean Centered Hero Mascot) ===== -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_horizontal"
         android:orientation="vertical"
-        android:paddingTop="4dp"
+        android:paddingTop="20dp"
         android:paddingBottom="6dp">
 
         <!-- Ambient Halo + Mascot Animation -->
@@ -167,20 +139,27 @@
             android:src="@drawable/ic_search_24"
             app:tint="#FF9AA0A6" />
 
-        <!-- Hint text / Placeholder -->
-        <TextView
+        <!-- Interactive Search Input & Typing Field -->
+        <androidx.appcompat.widget.AppCompatEditText
             android:id="@+id/tvSearchPlaceholder"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_marginStart="14dp"
             android:layout_weight="1"
+            android:background="@android:color/transparent"
             android:gravity="center_vertical"
+            android:hint="Search or type URL"
+            android:textColor="#FFE8EAED"
+            android:textColorHint="#FF9AA0A6"
+            android:textSize="16sp"
+            android:fontFamily="sans-serif"
+            android:imeOptions="actionSearch"
+            android:inputType="text|textNoSuggestions|textUri"
+            android:singleLine="true"
+            android:maxLines="1"
             android:clickable="true"
             android:focusable="true"
-            android:text="Search"
-            android:textColor="#FF9AA0A6"
-            android:textSize="16sp"
-            android:fontFamily="sans-serif" />
+            android:focusableInTouchMode="true" />
 
         <!-- Google 4-Color Voice Mic Action (Min 48dp touch target) -->
         <FrameLayout
@@ -513,14 +492,103 @@
         </LinearLayout>
     </LinearLayout>
 
+    <!-- ===== DISCOVER FEED LIQUID SEGMENTED TABS ===== -->
+    <HorizontalScrollView
+        android:id="@+id/scrollFeedTabs"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="20dp"
+        android:layout_marginTop="18dp"
+        android:layout_marginEnd="20dp"
+        android:overScrollMode="never"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/containerLiquidTabs"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:background="@drawable/bg_liquid_segmented_tabs_container"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="3dp">
+
+            <TextView
+                android:id="@+id/tabForYou"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_liquid_tab_active"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="14dp"
+                android:text="✨ For You"
+                android:textColor="#FFFFFFFF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tabTech"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:layout_marginStart="4dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="14dp"
+                android:text="⚡ Tech"
+                android:textColor="#FF9AA0A6"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/tabPrivacy"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:layout_marginStart="4dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="14dp"
+                android:text="🛡️ Privacy"
+                android:textColor="#FF9AA0A6"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/tabWorld"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:layout_marginStart="4dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="14dp"
+                android:text="🌍 World"
+                android:textColor="#FF9AA0A6"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/tabAI"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:layout_marginStart="4dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="14dp"
+                android:text="✨ Lumina AI"
+                android:textColor="#FF9AA0A6"
+                android:textSize="13sp" />
+
+        </LinearLayout>
+    </HorizontalScrollView>
+
     <!-- ===== DISCOVER FEED HEADER DIVIDER ===== -->
     <View
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:layout_marginStart="20dp"
-        android:layout_marginTop="22dp"
+        android:layout_marginTop="16dp"
         android:layout_marginEnd="20dp"
-        android:background="#1AFFFFFF" />
+        android:background="#10FFFFFF" />
 
     <!-- ===== FEED CARD 1: VIDEO DISCOVER CARD ===== -->
     <LinearLayout
@@ -598,6 +666,7 @@
 
             <!-- Title -->
             <TextView
+                android:id="@+id/tvDiscoverTitle1"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:lineSpacingExtra="3dp"
@@ -629,6 +698,7 @@
                 </FrameLayout>
 
                 <TextView
+                    android:id="@+id/tvDiscoverSource1"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
@@ -691,6 +761,7 @@
                 android:orientation="vertical">
 
                 <TextView
+                    android:id="@+id/tvDiscoverTitle2"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:lineSpacingExtra="3dp"
@@ -737,6 +808,7 @@
             </FrameLayout>
 
             <TextView
+                android:id="@+id/tvDiscoverSource2"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
@@ -798,6 +870,7 @@
                 android:orientation="vertical">
 
                 <TextView
+                    android:id="@+id/tvDiscoverTitle3"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:lineSpacingExtra="3dp"
@@ -844,6 +917,7 @@
             </FrameLayout>
 
             <TextView
+                android:id="@+id/tvDiscoverSource3"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
@@ -905,6 +979,7 @@
                 android:orientation="vertical">
 
                 <TextView
+                    android:id="@+id/tvDiscoverTitle4"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:lineSpacingExtra="3dp"
@@ -949,6 +1024,7 @@
             </FrameLayout>
 
             <TextView
+                android:id="@+id/tvDiscoverSource4"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
@@ -1016,5 +1092,7 @@
             app:layout_constraintWidth_max="@dimen/newTabPageSectionMaxWidth" />
 
     </androidx.constraintlayout.widget.ConstraintLayout>
+
+    </LinearLayout>
 
 </LinearLayout>
