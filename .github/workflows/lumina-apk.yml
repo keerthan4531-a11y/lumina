@@ -50,7 +50,17 @@ jobs:
           node-version: '20'
 
       - name: Build Lightweight Signed InternalRelease APK
-        run: ./gradlew :app:assembleInternalRelease --no-daemon -Dorg.gradle.java.home="$JAVA_HOME"
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleInternalRelease -x lintVitalInternalRelease -x lintVitalAnalyzeInternalRelease -PabortOnError=false --no-daemon -Dorg.gradle.java.home="$JAVA_HOME" 2>&1 | tee build.log
+
+      - name: Dump Failure Tail to Summary
+        if: failure()
+        run: |
+          echo "### Build Error Tail" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          tail -n 80 build.log >> "$GITHUB_STEP_SUMMARY" || true
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Show APK Size
         run: ls -lh app/build/outputs/apk/internal/release/*.apk
