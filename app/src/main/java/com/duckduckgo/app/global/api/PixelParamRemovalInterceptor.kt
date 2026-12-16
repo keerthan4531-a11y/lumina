@@ -100,6 +100,7 @@ object PixelInterceptorPixelsRequiringDataCleaning : PixelParamRemovalPlugin {
             WebViewPixelName.WEB_VIEW_FORCED_RECOMPOSITE.pixelName to PixelParameter.removeAtb(),
             WebViewPixelName.WEB_PAGE_LOAD_TIMEOUT_SHOWN.pixelName to PixelParameter.removeAtb(),
             WebViewPixelName.WEB_PAGE_LOAD_TIMEOUT_RECOVERED.pixelName to PixelParameter.removeAtb(),
+            WebViewPixelName.WEB_NAVIGATION.pixelName to PixelParameter.removeAtb(),
             AppPixelName.REFERRAL_INSTALL_UTM_CAMPAIGN.pixelName to PixelParameter.removeAtb(),
             HttpErrorPixelName.WEBVIEW_RECEIVED_HTTP_ERROR_400_DAILY.pixelName to PixelParameter.removeAtb(),
             HttpErrorPixelName.WEBVIEW_RECEIVED_HTTP_ERROR_4XX_DAILY.pixelName to PixelParameter.removeAtb(),
@@ -140,10 +141,6 @@ object PixelInterceptorPixelsRequiringDataCleaning : PixelParamRemovalPlugin {
             AppPixelName.PREONBOARDING_CHOOSE_SEARCH_EXPERIENCE_IMPRESSIONS_UNIQUE.pixelName to PixelParameter.removeAtb(),
             AppPixelName.PREONBOARDING_AICHAT_SELECTED.pixelName to PixelParameter.removeAtb(),
             AppPixelName.PREONBOARDING_SEARCH_ONLY_SELECTED.pixelName to PixelParameter.removeAtb(),
-            AppPixelName.NEW_ADDRESS_BAR_PICKER_V2_DISPLAYED_COUNT.pixelName to PixelParameter.removeAtb(),
-            AppPixelName.NEW_ADDRESS_BAR_PICKER_V2_DISPLAYED_DAILY.pixelName to PixelParameter.removeAtb(),
-            AppPixelName.NEW_ADDRESS_BAR_PICKER_V2_CONFIRMED_COUNT.pixelName to PixelParameter.removeAtb(),
-            AppPixelName.NEW_ADDRESS_BAR_PICKER_V2_CONFIRMED_DAILY.pixelName to PixelParameter.removeAtb(),
             AppPixelName.PREONBOARDING_SPLIT_ADDRESS_BAR_SELECTED_UNIQUE.pixelName to PixelParameter.removeAtb(),
             AppPixelName.SEARCH_AND_FAVORITES_WIDGET_ADDED.pixelName to PixelParameter.removeAtb(),
             AppPixelName.SEARCH_AND_FAVORITES_WIDGET_DELETED.pixelName to PixelParameter.removeAtb(),
@@ -237,6 +234,8 @@ object PixelInterceptorPixelsRequiringDataCleaning : PixelParamRemovalPlugin {
             AppPixelName.DUCKAI_ONLY_WIDGET_ADDED.pixelName to PixelParameter.removeAtb(),
             AppPixelName.SEARCH_ONLY_WIDGET_ADDED.pixelName to PixelParameter.removeAtb(),
             AppPixelName.SEARCH_ONLY_WIDGET_DELETED.pixelName to PixelParameter.removeAtb(),
+            AppPixelName.SEARCH_BOX_WIDGET_ADDED.pixelName to PixelParameter.removeAtb(),
+            AppPixelName.SEARCH_BOX_WIDGET_DELETED.pixelName to PixelParameter.removeAtb(),
             CustomTabPixelNames.CUSTOM_TABS_COPY_URL.pixelName to PixelParameter.removeAtb(),
         )
     }

@@ -135,9 +135,8 @@
                 android:id="@+id/topInContextSectionDivider"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="@dimen/keyline_2"
                 android:visibility="gone"
-                app:defaultPadding="false"
+                app:defaultPadding="true"
                 app:fullWidth="false"
                 tools:visibility="visible" />
 

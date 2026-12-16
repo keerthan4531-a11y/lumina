@@ -47,13 +47,15 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.airbnb.lottie.LottieAnimationView
 import com.duckduckgo.codegen.annotations.InjectWith
 import com.duckduckgo.common.ui.DuckDuckGoFragment
-import com.duckduckgo.common.ui.view.toPx
 import com.duckduckgo.common.utils.FragmentViewModelFactory
 import com.duckduckgo.di.scopes.FragmentScope
+import com.duckduckgo.sync.impl.R
 import com.duckduckgo.sync.impl.databinding.FragmentReadSyncCodeCameraBinding
+import com.duckduckgo.sync.impl.setup.SyncPairingUrl
+import com.duckduckgo.sync.impl.setup.SyncPairingUrlFeature
 import com.duckduckgo.sync.impl.ui.SyncEntryPoint
-import com.duckduckgo.sync.impl.ui.SyncLaunchSource
 import com.duckduckgo.sync.impl.ui.pairing.read.ReadSyncCodeViewModel
+import com.duckduckgo.sync.impl.ui.pairing.read.ReadSyncCodeViewModel.Page
 import com.duckduckgo.sync.impl.ui.pairing.read.camera.ReadSyncCodeCameraIntroViewModel.Command
 import com.duckduckgo.sync.impl.ui.pairing.read.camera.ReadSyncCodeCameraIntroViewModel.Command.ExpandScannerCutout
 import com.duckduckgo.sync.impl.ui.pairing.read.camera.ReadSyncCodeCameraIntroViewModel.Command.OpenPermissionSettings
@@ -83,8 +85,8 @@ class ReadSyncCodeCameraFragment : DuckDuckGoFragment() {
             "Missing fragment argument: '$ENTRY_POINT_ARG'"
         }
 
-    private val launchSource: SyncLaunchSource
-        get() = requireNotNull(BundleCompat.getSerializable(requireArguments(), LAUNCH_SOURCE_ARG, SyncLaunchSource::class.java)) {
+    private val launchSource: String
+        get() = requireNotNull(requireArguments().getString(LAUNCH_SOURCE_ARG)) {
             "Missing fragment argument: '$LAUNCH_SOURCE_ARG'"
         }
 
@@ -93,6 +95,9 @@ class ReadSyncCodeCameraFragment : DuckDuckGoFragment() {
 
     @Inject
     lateinit var syncCodeViewModelFactory: ReadSyncCodeViewModel.Factory
+
+    @Inject
+    lateinit var syncPairingUrlFeature: SyncPairingUrlFeature
 
     private val animationViewModel by viewModels<ReadSyncCodeCameraIntroViewModel> { viewModelFactory }
 
@@ -128,13 +133,34 @@ class ReadSyncCodeCameraFragment : DuckDuckGoFragment() {
     ) {
         super.onViewCreated(view, savedInstanceState)
 
+        configureInstructions()
         configureIntroAnimation()
+        configureIntroCardPosition()
         configureGotItButton()
         configureChangePermissionsButton()
         configureScanner()
         configureCutout()
 
         observeUiEvents()
+    }
+
+    private fun configureInstructions() {
+        val hasQrCodeTab = Page.QR_CODE in syncCodeViewModel.pages
+        if (hasQrCodeTab) {
+            val headline = R.string.sync_simplified_scanner_camera_header_headline_v2
+            binding.includeIntro.pairingHeader.setHeadline(headline)
+            binding.includeCamera.scannerHeader.setHeadline(headline)
+            binding.includeNoHardware.pairingHeader.setHeadline(headline)
+        }
+        if (!syncPairingUrlFeature.isEnabled) return
+        val body = if (hasQrCodeTab) {
+            R.string.sync_simplified_scanner_camera_header_body_pairing_url_v3
+        } else {
+            R.string.sync_simplified_scanner_camera_header_body_pairing_url_v2
+        }
+        binding.includeIntro.pairingHeader.setBody(body, SyncPairingUrl.INSTRUCTIONS_URL)
+        binding.includeCamera.scannerHeader.setBody(body, SyncPairingUrl.INSTRUCTIONS_URL)
+        binding.includeNoHardware.pairingHeader.setBody(body, SyncPairingUrl.INSTRUCTIONS_URL)
     }
 
     override fun onResume() {
@@ -266,6 +292,22 @@ class ReadSyncCodeCameraFragment : DuckDuckGoFragment() {
         }
     }
 
+    private fun configureIntroCardPosition() {
+        binding.includeIntro.root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            alignIntroCardWithCutout()
+        }
+    }
+
+    private fun alignIntroCardWithCutout() {
+        val binding = _binding ?: return
+        val overlay = binding.includeCamera.scannerOverlay
+        val card = binding.includeIntro.introCard
+        if (overlay.width == 0 || overlay.height == 0) return
+
+        val cutoutCenterY = overlay.expandedCutoutCenterY(binding.includeCamera.scannerHeader.bottom)
+        card.translationY = cutoutCenterY - (card.top + card.height / 2f)
+    }
+
     private fun configureIntroAnimation() {
         introAnimation.addAnimatorListener(createIntroAnimationListener())
     }
@@ -338,15 +380,7 @@ class ReadSyncCodeCameraFragment : DuckDuckGoFragment() {
             val header = _binding?.includeCamera?.scannerHeader ?: return@doOnLayout
             if (cutoutAnimator?.isStarted == true) return@doOnLayout
 
-            // On tall phone screens the expanded cutout never reaches the header. But on frames with
-            // less free height (tablets, split screen, landscape) the square would collide with the
-            // text, so its size is capped instead.
-            val minDimension = minOf(overlay.width, overlay.height).toFloat()
-            val clearance = header.bottom + CUTOUT_HEADER_GAP_DP.toPx()
-            val maxSide = overlay.height - clearance / CameraScannerOverlayView.CUTOUT_TOP_SPACE_FRACTION
-            val endFraction = CUTOUT_FRACTION_END
-                .coerceAtMost(maxSide / minDimension)
-                .coerceAtLeast(CUTOUT_MIN_SIDE_DP.toPx() / minDimension)
+            val endFraction = overlay.expandedCutoutSizeFraction(header.bottom)
             val startFraction = CUTOUT_FRACTION_START.coerceAtMost(endFraction)
 
             if (overlay.cutoutSizeFraction == endFraction) return@doOnLayout
@@ -373,7 +407,7 @@ class ReadSyncCodeCameraFragment : DuckDuckGoFragment() {
 
         fun instance(
             entryPoint: SyncEntryPoint,
-            launchSource: SyncLaunchSource,
+            launchSource: String,
         ) = ReadSyncCodeCameraFragment().apply {
             arguments = bundleOf(
                 ENTRY_POINT_ARG to entryPoint,
@@ -382,9 +416,6 @@ class ReadSyncCodeCameraFragment : DuckDuckGoFragment() {
         }
 
         private const val CUTOUT_FRACTION_START = 0.53f
-        private const val CUTOUT_FRACTION_END = 0.72f
-        private const val CUTOUT_HEADER_GAP_DP = 16
-        private const val CUTOUT_MIN_SIDE_DP = 140f
 
         private const val CUTOUT_ANIMATION_START_DELAY_MS = 100L
         private const val CUTOUT_ANIMATION_DURATION_MS = 450L

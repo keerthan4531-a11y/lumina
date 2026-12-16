@@ -20,11 +20,9 @@ import android.content.Context
 import android.util.AttributeSet
 import android.view.View
 import android.widget.FrameLayout
-import androidx.annotation.DrawableRes
 import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.coordinatorlayout.widget.CoordinatorLayout.AttachedBehavior
 import androidx.coordinatorlayout.widget.CoordinatorLayout.Behavior
-import androidx.core.content.ContextCompat
 import androidx.core.view.doOnAttach
 import androidx.core.view.doOnLayout
 import androidx.core.view.isVisible
@@ -57,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.duckduckgo.app.browser.R
 import com.duckduckgo.app.browser.databinding.ViewBrowserNavigationBarBinding
+import com.duckduckgo.app.browser.menu.showBrowserMenuIcon
 import com.duckduckgo.common.ui.foldingdock.FoldingDock
 import com.duckduckgo.common.ui.foldingdock.FoldingDockTab
 import com.duckduckgo.common.ui.liquid.LocalAppBackdrop
@@ -149,6 +148,12 @@ class BrowserNavigationBarView @JvmOverloads constructor(
         }
     }
 
+    fun setMenuHighlighted(highlighted: Boolean) {
+        doOnAttach {
+            viewModel.setMenuHighlighted(highlighted)
+        }
+    }
+
     fun setFireButtonHighlight(highlighted: Boolean) {
         doOnAttach {
             viewModel.setFireButtonHighlight(highlighted)
@@ -158,14 +163,6 @@ class BrowserNavigationBarView @JvmOverloads constructor(
     fun setLocked(locked: Boolean) {
         doOnAttach {
             viewModel.setLocked(locked)
-        }
-    }
-
-    fun setBrowserMenuIcon(@DrawableRes icon: Int) {
-        doOnAttach {
-            ContextCompat.getDrawable(this.context, icon)?.let {
-                binding.browserMenuImageView.setImageDrawable(it)
-            }
         }
     }
 
@@ -435,7 +432,7 @@ class BrowserNavigationBarView @JvmOverloads constructor(
         binding.tabsButton.isVisible = viewState.tabsButtonVisible
         binding.tabsButton.count = viewState.tabsCount
         binding.tabsButton.hasUnread = viewState.hasUnreadTabs
-        binding.browserMenuHighlight.isVisible = viewState.showBrowserMenuHighlight
+        binding.browserMenuImageView.showBrowserMenuIcon(viewState.showBrowserMenuHighlight)
         binding.shadowView.isVisible = viewState.showShadow
 
         renderFireButtonPulseAnimation(enabled = viewState.fireButtonHighlighted)
